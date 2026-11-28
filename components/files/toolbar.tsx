@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef } from "react";
+import { motion } from "motion/react";
 import { ArrowDownUp, ChevronRight, Download, FileUp, FolderPlus, FolderUp, LayoutGrid, List, Search, SlidersHorizontal, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { useUi } from "@/stores/ui-store";
 import { useSession } from "@/stores/session-store";
 import type { FileKind, FolderEntry, SortKey } from "@/types";
 import type { Scope } from "./use-browser-data";
+import { spring } from "@/lib/motion";
 
 const TITLES: Record<Scope, string> = { folder: "My Files", recent: "Recent", favorites: "Favorites", trash: "Trash" };
 const KINDS: [FileKind | "all", string][] = [["all", "All types"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"], ["pdf", "PDFs"], ["text", "Text & code"], ["document", "Documents"], ["archive", "Archives"], ["other", "Other"]];
@@ -72,7 +74,9 @@ export function Toolbar({ scope, crumbs, folderId, onUpload }: {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <DropdownMenuTrigger asChild>
-                    <Button size="sm"><Upload /> <span className="hidden sm:inline">Upload</span></Button>
+                    <Button size="sm" className="bg-gradient-to-b from-primary to-primary/85 shadow-[inset_0_1px_0_oklch(1_0_0/25%),0_1px_2px_oklch(0_0_0/30%)] transition-[transform,filter] hover:brightness-110 active:scale-[0.97]">
+                      <Upload /> <span className="hidden sm:inline">Upload</span>
+                    </Button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
                 {!connected && <TooltipContent>Connect Telegram to upload</TooltipContent>}
@@ -116,17 +120,20 @@ export function Toolbar({ scope, crumbs, folderId, onUpload }: {
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="relative max-w-md flex-1">
+        <div className="group/search relative max-w-md flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setSearch("")}
             placeholder={scope === "folder" ? "Search all files" : `Search ${TITLES[scope].toLowerCase()}`}
-            className="h-8 pr-8 pl-8"
+            className="h-8 bg-card/60 pr-8 pl-8 shadow-card transition-[box-shadow,background-color] focus-visible:bg-card"
             aria-label="Search"
             data-search
           />
+          {!search && (
+            <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground group-focus-within/search:opacity-0 sm:block">/</kbd>
+          )}
           {search && (
             <button type="button" className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setSearch("")} aria-label="Clear search">
               <X className="size-4" />
@@ -165,13 +172,20 @@ export function Toolbar({ scope, crumbs, folderId, onUpload }: {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <div className="flex rounded-md border p-0.5" role="group" aria-label="View">
-            <Button variant={view === "grid" ? "secondary" : "ghost"} size="icon" className="size-7" onClick={() => setView("grid")} aria-label="Grid view" aria-pressed={view === "grid"}>
-              <LayoutGrid />
-            </Button>
-            <Button variant={view === "list" ? "secondary" : "ghost"} size="icon" className="size-7" onClick={() => setView("list")} aria-label="List view" aria-pressed={view === "list"}>
-              <List />
-            </Button>
+          <div className="flex rounded-lg border bg-card/60 p-0.5 shadow-card" role="group" aria-label="View">
+            {([["grid", LayoutGrid, "Grid view"], ["list", List, "List view"]] as const).map(([v, Icon, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                aria-label={label}
+                aria-pressed={view === v}
+                className={`relative grid size-7 place-items-center rounded-md transition-colors ${view === v ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {view === v && <motion.span layoutId="view-thumb" transition={spring} className="absolute inset-0 rounded-md bg-accent shadow-card" />}
+                <Icon className="relative size-4" />
+              </button>
+            ))}
           </div>
         </div>
       </div>

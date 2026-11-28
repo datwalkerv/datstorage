@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { CloudUpload, FolderOpen, FolderPlus, Loader2, Search, Star, Trash2, Clock, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,11 +12,11 @@ import { formatBytes } from "@/lib/utils/format";
 import { useUi, sameRef, type ItemRef } from "@/stores/ui-store";
 import { useSession } from "@/stores/session-store";
 import { useTransfers } from "@/stores/transfer-store";
-import { cn } from "@/lib/utils";
+import { fadeUp, soft, spring } from "@/lib/motion";
 import { Toolbar } from "./toolbar";
 import { useBrowserData, type Scope } from "./use-browser-data";
 import { useItemActions } from "./use-item-actions";
-import { GridItem, ListRow, DND_TYPE, type Entry } from "./item-views";
+import { AnimatedItems, GridItem, ListRow, DND_TYPE, type Entry } from "./item-views";
 import { SelectionBar } from "./selection-bar";
 import { PreviewPanel } from "./preview-panel";
 
@@ -180,12 +181,20 @@ export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId
           {!data ? (
             <div className="flex h-40 items-center justify-center text-muted-foreground"><Loader2 className="size-5 animate-spin" /></div>
           ) : entries.length === 0 ? (
-            <div className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 text-center">
-              {search || kind !== "all" ? <Search className="size-10 text-muted-foreground/50" /> : <empty.icon className="size-10 text-muted-foreground/50" strokeWidth={1.5} />}
-              <p className="font-medium">{search || kind !== "all" ? "No matching files" : empty.title}</p>
-              <p className="text-sm text-muted-foreground">{search || kind !== "all" ? "Try a different search or filter." : empty.text}</p>
+            <motion.div
+              key={`${scope}:${folderId}:empty`}
+              initial="hidden"
+              animate="show"
+              variants={{ show: { transition: { staggerChildren: 0.06 } } }}
+              className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 text-center"
+            >
+              <motion.div variants={fadeUp} className="grid size-16 place-items-center rounded-2xl border bg-card shadow-card">
+                {search || kind !== "all" ? <Search className="size-7 text-muted-foreground" /> : <empty.icon className="size-7 animate-float text-muted-foreground" strokeWidth={1.5} />}
+              </motion.div>
+              <motion.p variants={fadeUp} className="mt-1 font-medium">{search || kind !== "all" ? "No matching files" : empty.title}</motion.p>
+              <motion.p variants={fadeUp} className="text-sm text-muted-foreground">{search || kind !== "all" ? "Try a different search or filter." : empty.text}</motion.p>
               {scope === "folder" && !search && kind === "all" && (
-                <div className="mt-2 flex gap-2">
+                <motion.div variants={fadeUp} className="mt-2 flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => openDialog({ kind: "newFolder", parentId: folderId })}><FolderPlus /> New folder</Button>
                   {connected ? (
                     <Button size="sm" onClick={() => emptyUpload.current?.click()}><Upload /> Upload</Button>
@@ -202,38 +211,57 @@ export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId
                       e.target.value = "";
                     }}
                   />
-                </div>
+                </motion.div>
               )}
-            </div>
+            </motion.div>
           ) : view === "grid" ? (
             <div role="grid" aria-multiselectable className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
-              {entries.map((e, i) => <GridItem key={e.ref.type + e.ref.id} {...itemProps(e, i)} />)}
+              <AnimatedItems key={`${scope}:${folderId}:grid`} entries={entries} render={(e, i) => <GridItem {...itemProps(e, i)} />} />
             </div>
           ) : (
             <div role="table">
               <div role="row" className="sticky -top-4 z-10 hidden h-8 grid-cols-[minmax(0,1fr)_110px_90px_110px_32px] items-center gap-3 border-b bg-background px-3 text-xs font-medium text-muted-foreground md:grid">
                 <span>Name</span><span>Modified</span><span>Size</span><span>Type</span><span />
               </div>
-              {entries.map((e, i) => <ListRow key={e.ref.type + e.ref.id} {...itemProps(e, i)} />)}
+              <AnimatedItems key={`${scope}:${folderId}:list`} entries={entries} render={(e, i) => <ListRow {...itemProps(e, i)} />} />
             </div>
           )}
         </div>
 
-        {dragOver && (
-          <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-sm">
-            <CloudUpload className="size-10 text-brand" />
-            <p className="font-medium">{connected ? "Drop to upload to Telegram" : "Connect Telegram to upload"}</p>
-            <p className="text-xs text-muted-foreground">Folders keep their structure</p>
-          </div>
-        )}
+        <AnimatePresence>
+          {dragOver && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-foreground/25 bg-background/80 backdrop-blur-md"
+            >
+              <motion.div initial={{ scale: 0.8, y: 8 }} animate={{ scale: 1, y: 0 }} transition={spring} className="grid size-16 place-items-center rounded-2xl border bg-card shadow-lift">
+                <CloudUpload className="size-8 animate-bounce text-foreground" />
+              </motion.div>
+              <p className="mt-2 font-medium">{connected ? "Drop to upload to Telegram" : "Connect Telegram to upload"}</p>
+              <p className="text-xs text-muted-foreground">Folders keep their structure</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {previewFile && (
-        // Full-screen overlay on small screens, side panel on large ones — one instance so the file downloads once.
-        <div className={cn("fixed inset-0 z-40 flex bg-background lg:static lg:z-auto")}>
-          <PreviewPanel key={previewFile.id} file={previewFile} onClose={() => setPreview(null)} />
-        </div>
-      )}
+      <AnimatePresence>
+        {previewFile && (
+          // Full-screen overlay on small screens, side panel on large ones — one instance so the file downloads once.
+          <motion.div
+            key="preview"
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 24, transition: { duration: 0.15 } }}
+            transition={soft}
+            className="fixed inset-0 z-40 flex bg-background lg:static lg:z-auto"
+          >
+            <PreviewPanel key={previewFile.id} file={previewFile} onClose={() => setPreview(null)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

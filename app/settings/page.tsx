@@ -66,7 +66,7 @@ export default function SettingsPage() {
               role="radio"
               aria-checked={mounted && theme === v}
               onClick={() => setTheme(v)}
-              className={cn("flex flex-col items-center gap-2 rounded-lg border bg-card p-4 text-sm transition-colors hover:bg-accent/50", mounted && theme === v && "border-ring bg-accent")}
+              className={cn("flex flex-col items-center gap-2 rounded-xl border bg-card p-4 text-sm shadow-card transition-[background-color,transform] hover:bg-accent/50 active:scale-[0.98]", mounted && theme === v && "border-ring bg-accent")}
             >
               <Icon className="size-5" /> {l}
             </button>
@@ -95,7 +95,7 @@ export default function SettingsPage() {
       <Section title="Filesystem" description="How files are shown, and your local index. Sizes are what datstorage knows about, not your Telegram account usage — Telegram does not report that.">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[["Files", stats?.files ?? 0], ["Indexed size", formatBytes(stats?.size ?? 0)], ["In trash", `${stats?.trash ?? 0} · ${formatBytes(stats?.trashSize ?? 0)}`], ["Missing", stats?.missing ?? 0]].map(([l, v]) => (
-            <div key={l} className="rounded-lg border bg-card p-4">
+            <div key={l} className="rounded-xl border bg-card p-4 shadow-card">
               <p className="text-xs text-muted-foreground">{l}</p>
               <p className="mt-1 text-lg font-semibold tabular-nums">{v}</p>
             </div>

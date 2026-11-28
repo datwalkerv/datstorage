@@ -21,5 +21,5 @@ export function FileIcon({ name, mime, className }: { name: string; mime?: strin
 }
 
 export function FolderIcon({ className }: { className?: string }) {
-  return <Folder className={cn("shrink-0 fill-brand/15 text-brand", className)} strokeWidth={1.75} />;
+  return <Folder className={cn("shrink-0 fill-brand/20 text-brand drop-shadow-[0_4px_12px_color-mix(in_oklch,var(--brand)_25%,transparent)]", className)} strokeWidth={1.75} />;
 }

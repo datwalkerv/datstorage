@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, MoreHorizontal, Star } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -6,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatBytes, formatDate } from "@/lib/utils/format";
 import { kindOf } from "@/lib/utils/filetype";
 import { cn } from "@/lib/utils";
+import { spring } from "@/lib/motion";
 import type { FileEntry, FolderEntry } from "@/types";
 import type { ItemRef } from "@/stores/ui-store";
 import { FileIcon, FolderIcon } from "./file-icon";
@@ -87,6 +90,33 @@ function MoreButton({ p, className }: { p: ItemProps; className?: string }) {
 }
 
 const name = (e: Entry) => e.folder?.name ?? e.file!.name;
+const keyOf = (e: Entry) => e.ref.type + e.ref.id;
+
+/**
+ * Items pop in/out and glide when sorting. Mount it keyed by folder so navigation re-staggers
+ * instead of animating the old folder out.
+ */
+export function AnimatedItems({ entries, render }: { entries: Entry[]; render: (e: Entry, i: number) => React.ReactNode }) {
+  const [initial] = useState(() => new Set(entries.map(keyOf))); // only items present on open get the stagger
+  // shortcut: huge folders skip motion entirely to stay smooth; virtualize if folders get that big routinely.
+  if (entries.length > 300) return entries.map((e, i) => <div key={keyOf(e)}>{render(e, i)}</div>);
+  return (
+    <AnimatePresence mode="popLayout">
+      {entries.map((e, i) => (
+        <motion.div
+          key={keyOf(e)}
+          layout="position"
+          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1, transition: { ...spring, delay: initial.has(keyOf(e)) ? Math.min(i, 16) * 0.018 : 0 } }}
+          exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
+          transition={spring}
+        >
+          {render(e, i)}
+        </motion.div>
+      ))}
+    </AnimatePresence>
+  );
+}
 
 export function GridItem(p: ItemProps) {
   const { entry, selected } = p;
@@ -102,13 +132,14 @@ export function GridItem(p: ItemProps) {
         onClick={p.onClick}
         onDoubleClick={p.onOpen}
         className={cn(
-          "group relative flex cursor-default flex-col rounded-xl border bg-card p-3 transition-[background,border,box-shadow] select-none hover:bg-accent/60",
+          "group relative flex cursor-default flex-col rounded-xl border bg-card p-3 shadow-card select-none",
+          "transition-[transform,box-shadow,background-color,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground/15 hover:shadow-lift active:scale-[0.98] active:duration-75",
           "data-[drop]:border-ring data-[drop]:ring-2 data-[drop]:ring-ring/30",
           selected && "border-ring/60 bg-accent ring-1 ring-ring/40",
         )}
       >
-        <div className="flex h-20 items-center justify-center">
-          {entry.folder ? <FolderIcon className="size-12" /> : <FileIcon name={f!.name} mime={f!.mime} className="size-11" />}
+        <div className="flex h-20 items-center justify-center rounded-lg bg-gradient-to-b from-foreground/[0.035] to-transparent">
+          {entry.folder ? <FolderIcon className="size-12 transition-transform duration-300 group-hover:scale-105" /> : <FileIcon name={f!.name} mime={f!.mime} className="size-11 transition-transform duration-300 group-hover:scale-105" />}
         </div>
         <div className="mt-2 flex items-start gap-1">
           <div className="min-w-0 flex-1">
@@ -141,9 +172,9 @@ export function ListRow(p: ItemProps) {
         onClick={p.onClick}
         onDoubleClick={p.onOpen}
         className={cn(
-          "group grid h-10 cursor-default grid-cols-[minmax(0,1fr)_32px] items-center gap-3 rounded-md px-3 text-sm select-none hover:bg-accent/60 md:grid-cols-[minmax(0,1fr)_110px_90px_110px_32px]",
+          "group grid h-10 cursor-default grid-cols-[minmax(0,1fr)_32px] items-center gap-3 rounded-lg px-3 text-sm transition-colors select-none hover:bg-accent/60 md:grid-cols-[minmax(0,1fr)_110px_90px_110px_32px]",
           "data-[drop]:bg-accent data-[drop]:ring-2 data-[drop]:ring-ring/40",
-          selected && "bg-accent",
+          selected && "bg-accent shadow-card",
         )}
       >
         <div className="flex min-w-0 items-center gap-2.5">

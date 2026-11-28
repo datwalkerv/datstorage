@@ -29,8 +29,8 @@ export function StatusBar() {
       <span title="Sum of file sizes indexed by datstorage. This is not your Telegram account usage — Telegram does not report that.">
         {formatBytes(stats?.size ?? 0)} indexed
       </span>
-      <button type="button" className="ml-auto flex items-center gap-1.5 hover:text-foreground" onClick={() => setPanelOpen(true)}>
-        <ArrowUpDown className="size-3.5" />
+      <button type="button" className="ml-auto flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground" onClick={() => setPanelOpen(true)}>
+        {active.length ? <span className="size-1.5 animate-pulse rounded-full bg-foreground" /> : <ArrowUpDown className="size-3.5" />}
         {active.length ? `${active.length} transfer${active.length > 1 ? "s" : ""} · ${total ? Math.floor((done / total) * 100) : 0}%` : "No active transfers"}
       </button>
     </footer>
