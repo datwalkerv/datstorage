@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
     },
     // GramJS ships Node-flavoured requires; map them to browser equivalents.
     resolveAlias: {
+      // Same Buffer class Turbopack injects into GramJS, else its `instanceof Buffer` checks fail.
+      buffer: { browser: "next/dist/compiled/buffer" },
       crypto: { browser: "telegram/crypto/crypto" },
       util: { browser: "./lib/telegram/shims/util.js" },
       path: { browser: "path-browserify" },

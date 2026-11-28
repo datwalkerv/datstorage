@@ -9,7 +9,7 @@ import type { VaultRecord, VaultSecret } from "@/types";
 
 export const PBKDF2_ITERATIONS = 600_000;
 const MIN_ITERATIONS = 100_000;
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 4;
 
 export class VaultError extends Error {
   constructor(

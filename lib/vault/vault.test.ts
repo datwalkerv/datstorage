@@ -43,7 +43,8 @@ describe("vault", () => {
     expect((await unlockVault("battery staple", next)).secret).toEqual(secret);
   });
 
-  it("rejects short passwords", async () => {
-    await expect(createVault("short", secret, ITER)).rejects.toMatchObject({ code: "WEAK_PASSWORD" });
+  it("rejects passwords under 4 characters, accepts 4", async () => {
+    await expect(createVault("abc", secret, ITER)).rejects.toMatchObject({ code: "WEAK_PASSWORD" });
+    expect((await unlockVault("abcd", (await createVault("abcd", secret, ITER)).record)).secret).toEqual(secret);
   });
 });

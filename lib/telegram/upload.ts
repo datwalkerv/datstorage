@@ -47,8 +47,7 @@ export async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, o
     try {
       return await fn();
     } catch (e) {
-      const err = toTgError(e);
-      if (!isRetryable(err) || attempt >= MAX_ATTEMPTS) throw err;
+      const err = toTgError(e);      if (!isRetryable(err) || attempt >= MAX_ATTEMPTS) throw err;
       await waitOnline(signal);
       const delay = err.code === "FLOOD_WAIT" && err.seconds ? err.seconds * 1000 + 500 : Math.min(30_000, 1000 * 2 ** (attempt - 1));
       onWait?.(err.code === "FLOOD_WAIT" ? `Rate limited, waiting ${Math.ceil(delay / 1000)}s` : `Retrying (${attempt}/${MAX_ATTEMPTS - 1})…`);
