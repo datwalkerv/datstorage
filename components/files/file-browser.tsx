@@ -1,0 +1,221 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CloudUpload, FolderOpen, Loader2, Search, Star, Trash2, Clock } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { moveItems } from "@/lib/filesystem/fs";
+import { filesFromDrop } from "@/lib/utils/drop";
+import { maxFileSize } from "@/lib/telegram/upload";
+import { formatBytes } from "@/lib/utils/format";
+import { useUi, sameRef, type ItemRef } from "@/stores/ui-store";
+import { useSession } from "@/stores/session-store";
+import { useTransfers } from "@/stores/transfer-store";
+import { cn } from "@/lib/utils";
+import { Toolbar } from "./toolbar";
+import { useBrowserData, type Scope } from "./use-browser-data";
+import { useItemActions } from "./use-item-actions";
+import { GridItem, ListRow, DND_TYPE, type Entry } from "./item-views";
+import { SelectionBar } from "./selection-bar";
+import { PreviewPanel } from "./preview-panel";
+
+const EMPTY: Record<Scope, { icon: typeof FolderOpen; title: string; text: string }> = {
+  folder: { icon: FolderOpen, title: "This folder is empty", text: "Drop files here or use Upload. Files go straight from your browser to your Telegram Saved Messages." },
+  recent: { icon: Clock, title: "Nothing recent", text: "Files you upload or open will show up here." },
+  favorites: { icon: Star, title: "No favorites yet", text: "Star files to find them quickly." },
+  trash: { icon: Trash2, title: "Trash is empty", text: "Items moved to Trash stay here until you delete them forever." },
+};
+
+export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId?: string | null }) {
+  const router = useRouter();
+  const { view, sort, search, kind, selection, anchor, select, clearSelection, previewId, setPreview, open: openDialog, dialog } = useUi();
+  const connected = useSession((s) => s.tg === "connected");
+  const enqueue = useTransfers((s) => s.enqueueUploads);
+  const actions = useItemActions();
+  const data = useBrowserData(scope, folderId, search, kind, sort);
+  const [dragOver, setDragOver] = useState(false);
+  const dragDepth = useRef(0);
+  const trashed = scope === "trash";
+
+  const entries: Entry[] = useMemo(
+    () => [
+      ...(data?.folders ?? []).map((folder) => ({ ref: { type: "folder" as const, id: folder.id }, folder })),
+      ...(data?.files ?? []).map((file) => ({ ref: { type: "file" as const, id: file.id }, file })),
+    ],
+    [data],
+  );
+
+  // Clear selection/preview when the view changes; bounce out of folders that no longer exist.
+  useEffect(() => {
+    clearSelection();
+    setPreview(null);
+  }, [scope, folderId, clearSelection, setPreview]);
+  useEffect(() => {
+    if (data && !data.folderExists) router.replace("/");
+  }, [data, router]);
+
+  const isSel = useCallback((r: ItemRef) => selection.some((s) => sameRef(s, r)), [selection]);
+
+  const onItemClick = (e: React.MouseEvent, entry: Entry, idx: number) => {
+    if (e.shiftKey && anchor) {
+      const a = entries.findIndex((x) => sameRef(x.ref, anchor));
+      const [lo, hi] = a < 0 ? [idx, idx] : [Math.min(a, idx), Math.max(a, idx)];
+      select(entries.slice(lo, hi + 1).map((x) => x.ref));
+    } else if (e.metaKey || e.ctrlKey) {
+      select(isSel(entry.ref) ? selection.filter((s) => !sameRef(s, entry.ref)) : [...selection, entry.ref], entry.ref);
+    } else {
+      select([entry.ref], entry.ref);
+      if (entry.file && previewId) setPreview(entry.file.id);
+    }
+  };
+
+  const upload = useCallback(
+    (files: { file: File; relDir?: string[] }[]) => {
+      if (!files.length) return;
+      if (!connected) return openDialog({ kind: "connect" });
+      const limit = maxFileSize();
+      const ok = files.filter((f) => f.file.size > 0 && f.file.size <= limit);
+      const rejected = files.length - ok.length;
+      if (rejected) toast.error(`${rejected} file${rejected > 1 ? "s" : ""} skipped: empty or larger than Telegram's ${formatBytes(limit)} limit.`);
+      enqueue(ok, folderId);
+    },
+    [connected, enqueue, folderId, openDialog],
+  );
+
+  const moveInto = useCallback(
+    async (dest: string | null, refs: ItemRef[]) => {
+      try {
+        await moveItems(refs.filter((r) => r.type === "file").map((r) => r.id), refs.filter((r) => r.type === "folder").map((r) => r.id), dest);
+        clearSelection();
+      } catch (e) {
+        toast.error((e as Error).message);
+      }
+    },
+    [clearSelection],
+  );
+
+  // Keyboard shortcuts (ignored while typing or when a dialog is open).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (dialog.kind !== "none" || t.closest("input, textarea, [contenteditable], [role=menu], [role=dialog]")) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        select(entries.map((x) => x.ref));
+      } else if (e.key === "Escape") {
+        if (previewId) setPreview(null);
+        else clearSelection();
+      } else if ((e.key === "Delete" || (e.key === "Backspace" && mod)) && selection.length) {
+        e.preventDefault();
+        if (trashed) actions.deleteForever(selection);
+        else void actions.trash(selection);
+      } else if (e.key === "F2" && selection.length === 1 && !trashed) {
+        e.preventDefault();
+        actions.rename(selection[0]);
+      } else if (e.key === "Enter" && selection.length === 1 && !trashed) {
+        actions.open(selection[0]);
+      } else if (e.key === "/" ) {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>("[data-search]")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [entries, selection, dialog.kind, trashed, previewId, actions, select, clearSelection, setPreview]);
+
+  const canDropFiles = scope === "folder";
+  const dropHandlers = canDropFiles
+    ? {
+        onDragEnter: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          dragDepth.current++;
+          setDragOver(true);
+        },
+        onDragLeave: () => {
+          if (--dragDepth.current > 0) return;
+          dragDepth.current = 0;
+          setDragOver(false);
+        },
+        onDragOver: (e: React.DragEvent) => {
+          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+        },
+        onDrop: async (e: React.DragEvent) => {
+          dragDepth.current = 0;
+          setDragOver(false);
+          if (!e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(DND_TYPE)) return;
+          e.preventDefault();
+          upload(await filesFromDrop(e.dataTransfer));
+        },
+      }
+    : {};
+
+  const previewFile = previewId ? data?.files.find((f) => f.id === previewId) : undefined;
+  const empty = EMPTY[scope];
+
+  const itemProps = (entry: Entry, idx: number) => ({
+    entry,
+    selected: isSel(entry.ref),
+    menuItems: isSel(entry.ref) ? selection : [entry.ref],
+    trashed,
+    actions,
+    onClick: (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onItemClick(e, entry, idx);
+    },
+    onOpen: () => !trashed && actions.open(entry.ref),
+    onContext: () => !isSel(entry.ref) && select([entry.ref], entry.ref),
+    onDropItems: (refs: ItemRef[]) => void moveInto(entry.ref.id, refs),
+    dragRefs: () => (isSel(entry.ref) ? selection : [entry.ref]),
+  });
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-w-0 flex-1 flex-col" {...dropHandlers}>
+        <Toolbar scope={scope} crumbs={data?.crumbs ?? []} folderId={folderId} onUpload={upload} />
+        <SelectionBar scope={scope} actions={actions} entries={entries} />
+
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 md:px-6" onClick={() => clearSelection()}>
+          {!data ? (
+            <div className="flex h-40 items-center justify-center text-muted-foreground"><Loader2 className="size-5 animate-spin" /></div>
+          ) : entries.length === 0 ? (
+            <div className="mx-auto flex max-w-sm flex-col items-center gap-3 pt-20 text-center">
+              {search || kind !== "all" ? <Search className="size-10 text-muted-foreground/50" /> : <empty.icon className="size-10 text-muted-foreground/50" strokeWidth={1.5} />}
+              <p className="font-medium">{search || kind !== "all" ? "No matching files" : empty.title}</p>
+              <p className="text-sm text-muted-foreground">{search || kind !== "all" ? "Try a different search or filter." : empty.text}</p>
+              {scope === "folder" && !search && !connected && (
+                <Button size="sm" className="mt-2" onClick={() => openDialog({ kind: "connect" })}>Connect Telegram</Button>
+              )}
+            </div>
+          ) : view === "grid" ? (
+            <div role="grid" aria-multiselectable className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
+              {entries.map((e, i) => <GridItem key={e.ref.type + e.ref.id} {...itemProps(e, i)} />)}
+            </div>
+          ) : (
+            <div role="table">
+              <div role="row" className="sticky -top-4 z-10 hidden h-8 grid-cols-[minmax(0,1fr)_110px_90px_110px_32px] items-center gap-3 border-b bg-background px-3 text-xs font-medium text-muted-foreground md:grid">
+                <span>Name</span><span>Modified</span><span>Size</span><span>Type</span><span />
+              </div>
+              {entries.map((e, i) => <ListRow key={e.ref.type + e.ref.id} {...itemProps(e, i)} />)}
+            </div>
+          )}
+        </div>
+
+        {dragOver && (
+          <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-sm">
+            <CloudUpload className="size-10 text-brand" />
+            <p className="font-medium">{connected ? "Drop to upload to Telegram" : "Connect Telegram to upload"}</p>
+            <p className="text-xs text-muted-foreground">Folders keep their structure</p>
+          </div>
+        )}
+      </div>
+
+      {previewFile && (
+        // Full-screen overlay on small screens, side panel on large ones — one instance so the file downloads once.
+        <div className={cn("fixed inset-0 z-40 flex bg-background lg:static lg:z-auto")}>
+          <PreviewPanel key={previewFile.id} file={previewFile} onClose={() => setPreview(null)} />
+        </div>
+      )}
+    </div>
+  );
+}
