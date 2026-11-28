@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Clock, Cloud, FolderClosed, Lock, Settings, Star, Trash2 } from "lucide-react";
+import { Clock, FolderClosed, Lock, Settings, Star, Trash2 } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { ConnectionPill } from "@/components/files/connection-pill";
@@ -15,7 +15,6 @@ const NAV = [
   { href: "/trash", label: "Trash", icon: Trash2 },
 ];
 const SECONDARY = [
-  { href: "/storage", label: "Storage Provider", icon: Cloud },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -64,7 +63,7 @@ export function MobileNav() {
   const path = usePathname().replace(/\/$/, "") || "/";
   return (
     <nav className="flex border-t bg-sidebar md:hidden">
-      {[...NAV, SECONDARY[1]].map(({ href, label, icon: Icon }) => (
+      {[...NAV, ...SECONDARY].map(({ href, label, icon: Icon }) => (
         <Link key={href} href={href} className={cn("flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] text-muted-foreground", path === href && "text-foreground")}>
           <Icon className="size-4" />
           {label}

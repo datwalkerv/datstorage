@@ -10,7 +10,7 @@ import { Row } from "./section";
 
 const STATUS = { connected: "Connected", connecting: "Connecting…", disconnected: "Not connected", expired: "Session expired or revoked", error: "Connection error" } as const;
 
-/** Connection + credential vault management, shared by Settings and Storage Provider. */
+/** Connection + credential vault management, used on the Settings page. */
 export function TelegramSection() {
   const { tg, account, vault, tgError, reconnect, lock, forget } = useSession();
   const open = useUi((s) => s.open);

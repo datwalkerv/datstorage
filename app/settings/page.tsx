@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useTheme } from "next-themes";
-import { Download, Monitor, Moon, Sun, Trash2, Upload } from "lucide-react";
+import { Download, Loader2, Monitor, Moon, ShieldCheck, Sun, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,7 +10,12 @@ import { PageFrame, Row, Section } from "@/components/settings/section";
 import { TelegramSection } from "@/components/settings/telegram-section";
 import { exportJson } from "@/components/files/toolbar";
 import { clearAllMetadata } from "@/lib/filesystem/fs";
-import { getSettings, saveSettings } from "@/lib/storage/db";
+import { verifyFiles } from "@/lib/filesystem/verify";
+import { db, getSettings, saveSettings } from "@/lib/storage/db";
+import { maxFileSize } from "@/lib/telegram/upload";
+import { toTgError } from "@/lib/telegram/errors";
+import { formatBytes } from "@/lib/utils/format";
+import { useSession } from "@/stores/session-store";
 import { useUi } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
 import type { SortKey } from "@/types";
@@ -22,6 +27,33 @@ export default function SettingsPage() {
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const autoLock = useLiveQuery(async () => (await getSettings()).autoLockMinutes);
   const [confirmClear, setConfirmClear] = useState(false);
+  const connected = useSession((s) => s.tg === "connected");
+  const premium = useSession((s) => s.account?.premium ?? false);
+  const [verifying, setVerifying] = useState<string | null>(null);
+  const stats = useLiveQuery(async () => {
+    const files = await db.files.toArray();
+    const live = files.filter((f) => !f.trashedAt);
+    return {
+      files: live.length,
+      size: live.reduce((a, f) => a + f.size, 0),
+      trash: files.length - live.length,
+      trashSize: files.filter((f) => f.trashedAt).reduce((a, f) => a + f.size, 0),
+      missing: files.filter((f) => f.missing).length,
+    };
+  });
+
+  const verify = async () => {
+    setVerifying("Starting…");
+    try {
+      const n = await verifyFiles(undefined, (d, t) => setVerifying(`${d}/${t}`));
+      if (n) toast.warning(`${n} file${n > 1 ? "s" : ""} no longer exist on Telegram and are now marked as missing.`);
+      else toast.success("All indexed files exist on Telegram");
+    } catch (e) {
+      toast.error(toTgError(e).message);
+    } finally {
+      setVerifying(null);
+    }
+  };
 
   return (
     <PageFrame title="Settings">
@@ -42,8 +74,12 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section title="Telegram" description="Your connection, account and locally stored session.">
+      <Section title="Telegram" description="Files are stored as documents in your own Saved Messages chat.">
         <TelegramSection />
+        <Row label="Destination" hint="Saved Messages (your private chat with yourself). Uploaded files appear there and can be opened from any Telegram app." />
+        <Row label="File size limit" hint={connected ? (premium ? "Telegram Premium account" : "Upgrade to Telegram Premium for 4000 MB files") : "Depends on your account"}>
+          <span className="text-sm font-medium">{formatBytes(maxFileSize(premium), 0)} per file</span>
+        </Row>
         <Row label="Auto-lock" hint="Lock after this much inactivity. Postponed while transfers are running.">
           {autoLock !== undefined && (
             <Select value={String(autoLock)} onValueChange={(v) => void saveSettings({ autoLockMinutes: Number(v) })}>
@@ -56,7 +92,20 @@ export default function SettingsPage() {
         </Row>
       </Section>
 
-      <Section title="Filesystem" description="How files are shown, and your local index.">
+      <Section title="Filesystem" description="How files are shown, and your local index. Sizes are what datstorage knows about, not your Telegram account usage — Telegram does not report that.">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[["Files", stats?.files ?? 0], ["Indexed size", formatBytes(stats?.size ?? 0)], ["In trash", `${stats?.trash ?? 0} · ${formatBytes(stats?.trashSize ?? 0)}`], ["Missing", stats?.missing ?? 0]].map(([l, v]) => (
+            <div key={l} className="rounded-lg border bg-card p-4">
+              <p className="text-xs text-muted-foreground">{l}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">{v}</p>
+            </div>
+          ))}
+        </div>
+        <Row label="Verify Telegram references" hint="Checks every indexed file still exists in Saved Messages and flags the ones that don't. Nothing is deleted.">
+          <Button size="sm" variant="outline" disabled={!connected || !!verifying || !stats?.files} onClick={() => void verify()}>
+            {verifying ? <Loader2 className="animate-spin" /> : <ShieldCheck />} {verifying ?? "Verify"}
+          </Button>
+        </Row>
         <Row label="Default view">
           <Select value={view} onValueChange={(v) => setView(v as "grid" | "list")}>
             <SelectTrigger className="w-36" size="sm"><SelectValue /></SelectTrigger>
@@ -90,17 +139,6 @@ export default function SettingsPage() {
             <Button size="sm" variant="outline" onClick={() => setConfirmClear(true)}><Trash2 /> Clear…</Button>
           )}
         </Row>
-      </Section>
-
-      <Section title="Privacy" description="Where your data lives and what that means.">
-        <div className="space-y-4 rounded-lg border bg-card p-5 text-sm leading-relaxed [&_h3]:font-medium [&_p]:text-muted-foreground">
-          <div><h3>Files go directly to Telegram</h3><p>Uploads and downloads travel between your browser and Telegram&apos;s servers over MTProto (WebSocket/TLS). This site is static hosting only: it never receives, proxies or stores your files, sessions or passwords.</p></div>
-          <div><h3>What is stored in this browser</h3><p>IndexedDB holds your folder structure and file metadata (unencrypted), your preferences, and your Telegram session plus API credentials — encrypted with AES-256-GCM using a key derived from your datstorage password (PBKDF2-SHA-256, 600,000 iterations). Your password, the derived key and your Telegram 2FA password are never stored.</p></div>
-          <div><h3>Limits of browser encryption</h3><p>Encryption protects the session at rest — for example if someone copies your browser profile. It cannot protect against malicious JavaScript running on this site (a compromised deployment or a malicious extension) while datstorage is unlocked. Lock datstorage or use auto-lock on shared machines.</p></div>
-          <div><h3>API credentials</h3><p>You use your own Telegram API ID/hash from my.telegram.org. They are stored only inside your encrypted vault on this device. Nothing is shared with other datstorage users or bundled into the site.</p></div>
-          <div><h3>Revoking access</h3><p>Open Telegram → Settings → Devices (Active sessions) and terminate the session named “datstorage (web)”. You can also use “Disconnect Telegram” above, which logs the session out and deletes local credentials.</p></div>
-          <div><h3>Storage size</h3><p>“Indexed” sizes are the sum of files datstorage knows about. Telegram does not report account storage usage. Each file is limited to 2000 MB (4000 MB with Telegram Premium).</p></div>
-        </div>
       </Section>
     </PageFrame>
   );
