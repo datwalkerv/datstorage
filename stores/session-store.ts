@@ -1,7 +1,7 @@
 "use client";
 import { create } from "zustand";
-import { db } from "@/lib/storage/db";
-import { changeVaultPassword, createVault, resealVault, unlockVault } from "@/lib/vault/vault";
+import { db, type RememberedKey } from "@/lib/storage/db";
+import { changeVaultPassword, createVault, openVault, resealVault, unlockVault } from "@/lib/vault/vault";
 import * as tg from "@/lib/telegram/client";
 import { toTgError } from "@/lib/telegram/errors";
 import type { VaultRecord, VaultSecret } from "@/types";
@@ -10,7 +10,8 @@ import type { VaultRecord, VaultSecret } from "@/types";
  * Vault + Telegram connection lifecycle.
  * vault:  loading → none | locked ⇄ unlocked
  * tg:     disconnected → connecting → connected | expired | error
- * The derived AES key and decrypted secret live only in this in-memory store while unlocked.
+ * The decrypted secret lives only in memory. The derived AES key is also remembered in IndexedDB
+ * (non-extractable, 7-day sliding expiry) so reloads stay unlocked; locking or forgetting clears it.
  */
 export type VaultState = "loading" | "none" | "locked" | "unlocked";
 export type TgState = "disconnected" | "connecting" | "connected" | "expired" | "error";
@@ -35,8 +36,13 @@ interface SessionStore {
 }
 
 const VAULT_KEY = "telegram";
-const readVault = async () => (await db.vault.get(VAULT_KEY))?.value;
+const REMEMBER_KEY = "remember";
+const REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
+const readVault = async () => (await db.vault.get(VAULT_KEY))?.value as VaultRecord | undefined;
 const writeVault = (value: VaultRecord) => db.vault.put({ key: VAULT_KEY, value });
+const remember = (key: CryptoKey) => db.vault.put({ key: REMEMBER_KEY, value: { key, expiresAt: Date.now() + REMEMBER_MS } });
+const forgetKey = () => db.vault.delete(REMEMBER_KEY);
+let initOnce: Promise<void> | undefined; // StrictMode runs effects twice; don't connect twice
 
 export const useSession = create<SessionStore>((set, get) => {
   async function connect(secret: VaultSecret) {
@@ -58,20 +64,38 @@ export const useSession = create<SessionStore>((set, get) => {
     key: null,
     secret: null,
 
-    async init() {
-      if (get().vault !== "loading") return;
-      set({ vault: (await readVault()) ? "locked" : "none" });
+    init() {
+      return (initOnce ??= (async () => {
+        const record = await readVault();
+        if (!record) return set({ vault: "none" });
+        const rem = (await db.vault.get(REMEMBER_KEY))?.value as RememberedKey | undefined;
+        if (rem && rem.expiresAt > Date.now()) {
+          try {
+            const secret = await openVault(rem.key, record);
+            await remember(rem.key); // sliding: 7 days from last use
+            set({ vault: "unlocked", key: rem.key, secret });
+            void connect(secret);
+            return;
+          } catch {
+            // vault was re-keyed elsewhere or the key is stale — fall through to the password prompt
+          }
+        }
+        if (rem) await forgetKey();
+        set({ vault: "locked" });
+      })());
     },
 
     async unlock(password) {
       const record = await readVault();
       if (!record) return set({ vault: "none" });
       const { secret, key } = await unlockVault(password, record); // throws VaultError; record untouched
+      await remember(key);
       set({ vault: "unlocked", key, secret });
       void connect(secret);
     },
 
     async lock() {
+      await forgetKey();
       await tg.disconnect();
       set({ vault: (await readVault()) ? "locked" : "none", key: null, secret: null, tg: "disconnected", account: null, tgError: null });
     },
@@ -94,6 +118,7 @@ export const useSession = create<SessionStore>((set, get) => {
         if (!password) throw new Error("Create a datstorage password to protect your session.");
         const v = await createVault(password, secret);
         await writeVault(v.record);
+        await remember(v.key);
         set({ key: v.key, secret });
       }
       set({ vault: "unlocked", tg: "connected", tgError: null, account: tg.getAccount() });
@@ -104,13 +129,14 @@ export const useSession = create<SessionStore>((set, get) => {
       if (!record) throw new Error("No stored credentials.");
       const v = await changeVaultPassword(oldPw, newPw, record);
       await writeVault(v.record);
+      await remember(v.key);
       set({ key: v.key });
     },
 
     async forget(revoke) {
       if (revoke) await tg.logOut();
       else await tg.disconnect();
-      await db.vault.delete(VAULT_KEY);
+      await db.vault.bulkDelete([VAULT_KEY, REMEMBER_KEY]);
       set({ vault: "none", key: null, secret: null, tg: "disconnected", account: null, tgError: null });
     },
   };

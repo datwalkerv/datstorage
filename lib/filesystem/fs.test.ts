@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
-import { createFolder, isSelfOrDescendant, moveItems, restoreItems, trashItems, uniqueName, validateName } from "./fs";
+import { createFolder, ensureFolderPath, isSelfOrDescendant, moveItems, restoreItems, trashItems, uniqueName, validateName } from "./fs";
 import { db } from "@/lib/storage/db";
 
 describe("fs pure helpers", () => {
@@ -32,5 +32,11 @@ describe("fs db ops", () => {
     expect((await db.folders.get(b.id))!.trashedAt).toBeNull();
     const a2 = await createFolder("A", null);
     expect(a2.name).toBe("A (1)");
+  });
+
+  it("concurrent ensureFolderPath calls share one folder", async () => {
+    const ids = await Promise.all([ensureFolderPath(["Race", "Sub"], null), ensureFolderPath(["Race", "Sub"], null)]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await db.folders.filter((f) => f.name.startsWith("Race")).count()).toBe(1);
   });
 });

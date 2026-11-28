@@ -124,13 +124,16 @@ export async function createFolder(rawName: string, parentId: ID | null): Promis
 
 /** Find or create a folder path (used by folder uploads). Returns the leaf folder id. */
 export async function ensureFolderPath(segments: string[], parentId: ID | null): Promise<ID | null> {
-  let cur = parentId;
-  for (const seg of segments) {
-    const name = validateName(seg);
-    const existing = await db.folders.filter((f) => f.parentId === cur && !f.trashedAt && f.name === name).first();
-    cur = existing ? existing.id : (await createFolder(name, cur)).id;
-  }
-  return cur;
+  // One rw transaction so concurrent uploads can't both miss the lookup and create "X" and "X (1)".
+  return db.transaction("rw", db.files, db.folders, async () => {
+    let cur = parentId;
+    for (const seg of segments) {
+      const name = validateName(seg);
+      const existing = await db.folders.filter((f) => f.parentId === cur && !f.trashedAt && f.name === name).first();
+      cur = existing ? existing.id : (await createFolder(name, cur)).id;
+    }
+    return cur;
+  });
 }
 
 export async function renameFolder(id: ID, rawName: string) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeVaultPassword, createVault, resealVault, unlockVault, VaultError } from "./vault";
+import { changeVaultPassword, createVault, openVault, resealVault, unlockVault, VaultError } from "./vault";
 
 const secret = { session: "1BQANOTREAL", apiId: 12345, apiHash: "abcdef" };
 const ITER = 100_000; // keep tests fast; production uses 600k
@@ -10,6 +10,13 @@ describe("vault", () => {
     expect(JSON.stringify(record)).not.toContain(secret.session);
     expect(JSON.stringify(record)).not.toContain("correct horse");
     expect((await unlockVault("correct horse", record)).secret).toEqual(secret);
+  });
+
+  it("opens with the remembered key, rejects a different one", async () => {
+    const a = await createVault("correct horse", secret, ITER);
+    const b = await createVault("correct horse", secret, ITER);
+    expect(await openVault(a.key, a.record)).toEqual(secret);
+    await expect(openVault(b.key, a.record)).rejects.toMatchObject({ code: "WRONG_PASSWORD" });
   });
 
   it("wrong password fails with WRONG_PASSWORD and leaves record intact", async () => {

@@ -2,12 +2,14 @@ import Dexie, { type EntityTable } from "dexie";
 import type { AppSettings, FileEntry, FolderEntry, UploadResumeRecord, VaultRecord } from "@/types";
 
 type KV<T> = { key: string; value: T };
+/** Non-extractable vault key kept across reloads; IndexedDB stores CryptoKey without exposing its bytes. */
+export type RememberedKey = { key: CryptoKey; expiresAt: number };
 
 export class DatDB extends Dexie {
   files!: EntityTable<FileEntry, "id">;
   folders!: EntityTable<FolderEntry, "id">;
   settings!: EntityTable<KV<AppSettings>, "key">;
-  vault!: EntityTable<KV<VaultRecord>, "key">;
+  vault!: EntityTable<KV<VaultRecord | RememberedKey>, "key">;
   uploads!: EntityTable<UploadResumeRecord, "key">;
 
   constructor() {
@@ -27,7 +29,7 @@ export const db = new DatDB();
 export const DEFAULT_SETTINGS: AppSettings = {
   defaultView: "grid",
   sort: { key: "name", dir: "asc" },
-  autoLockMinutes: 15,
+  autoLockMinutes: 0, // auto-lock clears the remembered 7-day key, so it's opt-in
 };
 
 export async function getSettings(): Promise<AppSettings> {

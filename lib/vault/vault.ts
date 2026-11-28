@@ -90,6 +90,12 @@ export async function resealVault(key: CryptoKey, prev: VaultRecord, secret: Vau
 export async function unlockVault(password: string, record: unknown): Promise<{ secret: VaultSecret; key: CryptoKey }> {
   validateRecord(record);
   const key = await deriveKey(password, unb64(record.salt), record.iter);
+  return { secret: await openVault(key, record), key };
+}
+
+/** Decrypt with an already-derived key (e.g. one remembered from a previous unlock). */
+export async function openVault(key: CryptoKey, record: unknown): Promise<VaultSecret> {
+  validateRecord(record);
   let plain: ArrayBuffer;
   try {
     plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(record.iv), additionalData: aad(record) }, key, unb64(record.ct));
@@ -99,7 +105,7 @@ export async function unlockVault(password: string, record: unknown): Promise<{ 
   }
   const secret = JSON.parse(dec.decode(plain)) as VaultSecret;
   if (typeof secret.session !== "string" || !Number.isInteger(secret.apiId) || typeof secret.apiHash !== "string") throw new VaultError("Vault contents are invalid.", "CORRUPT");
-  return { secret, key };
+  return secret;
 }
 
 export async function changeVaultPassword(oldPassword: string, newPassword: string, record: unknown) {
