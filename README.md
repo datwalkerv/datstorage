@@ -10,7 +10,7 @@
 
 </div>
 
-<!-- ![datstorage home page](./public/screens/landing.jpg) -->
+![datstorage app](./public/screens/app.jpg)
 
 ## ✨ Key Features
 

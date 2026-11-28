@@ -6,6 +6,7 @@ import { StatusBar } from "@/components/files/status-bar";
 import { TransferPanel } from "@/components/upload/transfer-panel";
 import { DialogHost } from "@/components/dialogs/dialog-host";
 import { UnlockScreen } from "@/components/dialogs/unlock-screen";
+import { Landing } from "@/components/landing/landing";
 import { SessionBanner } from "@/components/files/session-banner";
 import { useSession } from "@/stores/session-store";
 import { useUi } from "@/stores/ui-store";
@@ -38,6 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   if (vault === "locked") return <UnlockScreen />;
+  if (vault === "none") return <Landing />; // not signed in yet: present the app, connecting opens the app
 
   return (
     <div className="flex h-full flex-col">
