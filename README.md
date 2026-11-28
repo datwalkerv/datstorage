@@ -1,39 +1,77 @@
+<div align="center">
+
+<img src="./app/icon.svg" width="10%" alt="datstorage" style="border-radius: 16px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);" />
+
 # datstorage
 
-Personal cloud storage that keeps file contents in **your own Telegram Saved Messages** and the folder structure in your browser.
-It's a fully static Next.js site: no backend, no API routes, no serverless functions. Files go directly from the browser to Telegram over MTProto (GramJS, WebSocket/TLS).
+**Unlimited cloud storage, hiding in your Telegram**
 
-## Run
+ Store everything. Pay nothing. Own it all
 
-```bash
-npm install
-npm run dev          # http://localhost:3000
-npm run build        # static export → out/
-npm test             # vitest: vault crypto, import/export validation, filesystem ops
-```
+</div>
 
-Deploy: push to Vercel (framework preset Next.js). The output is plain static files in `out/`, which works on the Hobby plan.
+<!-- ![datstorage home page](./public/screens/landing.jpg) -->
 
-No configuration or env vars. Each user enters their own Telegram API ID/hash (from my.telegram.org/apps) when connecting. They are kept only in that user's encrypted vault in their browser, so no shared app credentials exist in the bundle or tie users together.
+## ✨ Key Features
 
-## How it works
+- **📨 Stored in Your Own Telegram**: Files are uploaded as documents to your Saved Messages chat, straight from your browser to Telegram. Nothing passes through a server in between.
+- **🗂️ Real Folders**: Create, rename and nest folders, drag files between them, and drop whole folders in to upload them with their structure intact.
+- **⚡ Fast, Resumable Uploads**: Files go up in 512 KB parts, 4 at a time, two files at once. Network drops and rate limits are retried automatically, and a big upload picks up where it left off when you re-select the same file.
+- **👀 Built-in Previews**: Open images, videos, audio, PDFs and text files right in the app.
+- **⭐ Favorites, Recent & Trash**: Star the files you need often, find what you opened lately, and restore anything you deleted by mistake.
+- **🔐 Encrypted Session**: Your Telegram login is stored encrypted on your device with a password only you know. Stay unlocked for 7 days, or lock it yourself any time.
+- **📦 JSON Backup**: Export your folders and file index to `datstorage.json` and import it on another device or browser.
+- **✅ Verify References**: Check that every file in your index still exists on Telegram, and see which ones are missing.
+- **📏 Big Files**: Upload files up to 2 GB each, or 4 GB with Telegram Premium. There's no cap on how many.
+- **🌗 Light & Dark**: Pick a theme, or follow your system.
+- **🕵️ Full Privacy**: Every user connects with their own Telegram API keys. Only you and Telegram ever see your files.
 
-| Layer | Where | Notes |
-|---|---|---|
-| File bytes | Telegram Saved Messages | Uploaded as documents with `upload.saveFilePart` / `saveBigFilePart` (512 KB parts, 4 in parallel, 2 files at a time) |
-| Folders + metadata | IndexedDB (`lib/storage/db.ts`) | Independent of Telegram (`lib/filesystem`) |
-| Telegram session | IndexedDB, **encrypted** | AES-256-GCM, key from PBKDF2-SHA-256 (600k iterations), 16-byte salt, fresh 12-byte IV per write, KDF params bound as AAD (`lib/vault`) |
-| Backup | `datstorage.json` | Versioned (v1) with a migration registry (`lib/import-export`) |
+## 🛠️ Technology Stack
 
-Code map: `lib/telegram` (GramJS service: auth, upload, download, delete, verify), `lib/vault`, `lib/filesystem`, `lib/import-export`, `stores/` (Zustand), `components/` (UI), `app/` (routes).
+- **Framework**: [Next.js 16 (App Router, static export)](https://nextjs.org/)
+- **Runtime & View Library**: [React 19](https://react.dev/)
+- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
+- **UI Primitives**: [Radix UI](https://www.radix-ui.com/) via [shadcn/ui](https://ui.shadcn.com/)
+- **Type Safety**: [TypeScript](https://www.typescriptlang.org/)
+- **Telegram**: [GramJS](https://gram.js.org/) over MTProto (WebSocket/TLS)
+- **Local Database**: [Dexie](https://dexie.org/) on IndexedDB
+- **State**: [Zustand](https://zustand.docs.pmnd.rs/)
+- **Encryption**: [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API)
+- **Testing**: [Vitest](https://vitest.dev/)
+- **Fonts**: [Geist](https://vercel.com/font)
 
-GramJS is loaded on demand. Its Node-only imports are mapped to browser shims via `turbopack.resolveAlias` in `next.config.ts`.
+## 📂 How It Works
 
-## Limits (all shown in the app)
+### Storage
+- File contents live in your Telegram Saved Messages. Folders, names and other metadata live in your browser's IndexedDB.
+- Renaming and moving only change your index. The Telegram message keeps its original filename.
+- Telegram doesn't report how much space an account uses, so "indexed" size only counts the files datstorage knows about.
 
-- Max 2000 MB per file (4000 MB with Telegram Premium). Telegram doesn't report account usage, so "indexed size" is only what datstorage knows about.
-- **Rename/move are index-only.** The Telegram message keeps its original filename.
-- **Resume:** failed parts retry with backoff (FLOOD_WAIT is honored, and uploads wait for `online` when the network drops). After a page reload the browser no longer holds the file, so re-select the same file and the upload resumes from saved parts while Telegram still keeps them. Closing the tab stops transfers.
-- **Downloads** collect into memory. In Chromium, files over 200 MB stream to disk through the File System Access API. Previews are size-capped.
-- **Importing JSON restores references, not data.** If a Telegram message was deleted, the file stays gone. "Verify Telegram references" flags missing files.
-- **Browser encryption protects data at rest only.** It does not help against malicious JS running in this origin while the app is unlocked. Revoke sessions in Telegram → Settings → Devices.
+### Uploads & Downloads
+- Files over 10 MB use Telegram's big-file upload. Finished parts are saved, so after a reload you can re-select the same file and it resumes while Telegram still keeps those parts.
+- Closing the tab stops transfers. The browser no longer holds the file after a reload, which is why it has to be re-selected.
+- Downloads are collected in memory. In Chromium, files over 200 MB stream straight to disk instead.
+
+### Your Session
+- Your Telegram session and API keys are encrypted with AES-256-GCM, using a key made from your password with PBKDF2-SHA-256 (600,000 rounds).
+- After you unlock, that key is kept in the browser for 7 days in a form scripts can use but can't read out, so reloads don't ask for your password. Locking or forgetting the session deletes it.
+- Importing a JSON backup restores references, not files. If a Telegram message was deleted, that file is gone.
+
+## ⚖️ Privacy
+
+- datstorage has **no backend, no accounts, no database server, no analytics and no cookies**.
+- Your files go directly from your browser to Telegram. The site's host never sees them.
+- Your folder index, encrypted session and settings are stored in your own browser only.
+- Telegram's own privacy policy applies to the files you store there.
+
+## 💛 Donate
+
+If you enjoy datstorage, you can support it with crypto:
+
+- **BTC**: `bc1qf2pnd0uglrq58h0vnvh5p0rajz8w8lgdey00zc`
+- **SOL**: `DNf9BRzBXEfudCw8g6JXQ3wJjZ5Su1ddfL5Pchkcyaf5`
+
+<br>
+
+**Store everything. Pay nothing. Own it all. 📦**  
+*Your files. Your Telegram. No server.*

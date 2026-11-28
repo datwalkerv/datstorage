@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: "datstorage",
-  description: "Personal cloud storage backed by your own Telegram account. Files go straight from your browser to Telegram.",
+  description: "Unlimited cloud storage backed by your own Telegram account. Files go straight from your browser to Telegram.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

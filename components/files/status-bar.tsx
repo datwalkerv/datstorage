@@ -20,7 +20,8 @@ export function StatusBar() {
 
   return (
     <footer className="flex h-8 shrink-0 items-center gap-4 border-t bg-sidebar px-3 text-xs text-muted-foreground">
-      <ConnectionPill compact />
+      {/* The sidebar already shows the connection on md+; keep it here for mobile only. */}
+      <span className="md:hidden"><ConnectionPill compact /></span>
       <span className="hidden sm:inline">{stats?.files ?? 0} files</span>
       <span className="hidden sm:inline">{stats?.folders ?? 0} folders</span>
       <span title="Sum of file sizes indexed by datstorage. This is not your Telegram account usage — Telegram does not report that.">
