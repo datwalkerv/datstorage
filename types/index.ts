@@ -27,6 +27,8 @@ export interface FileEntry {
   tg: TelegramRef;
   /** Set by "verify Telegram refs" when the message no longer exists. */
   missing?: boolean;
+  /** Present when the bytes on Telegram are encrypted (see lib/crypto/file-crypto.ts). */
+  enc?: { v: 1; nonce: string; headerLen: number };
 }
 
 export interface FolderEntry {
@@ -71,6 +73,8 @@ export interface VaultSecret {
   session: string;
   apiId: number;
   apiHash: string;
+  /** Account file-encryption key (base64, 32 bytes). Also stored in Saved Messages, password-encrypted. */
+  fileKey?: string;
 }
 
 /** Persisted state for resuming an interrupted upload after a reload. */
@@ -82,6 +86,9 @@ export interface UploadResumeRecord {
   doneParts: number[];
   parentId: ID | null;
   updatedAt: number;
+  /** Encrypted uploads: the file nonce and plaintext header must match to resume. */
+  nonce?: string;
+  header?: Uint8Array<ArrayBuffer>;
 }
 
 export interface ExportV1 {

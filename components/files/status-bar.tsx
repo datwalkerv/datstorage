@@ -26,8 +26,8 @@ export function StatusBar() {
       <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
       <span className="hidden sm:inline">{stats?.files ?? 0} files</span>
       <span className="hidden sm:inline">{stats?.folders ?? 0} folders</span>
-      <span title="Sum of file sizes indexed by datstorage. This is not your Telegram account usage — Telegram does not report that.">
-        {formatBytes(stats?.size ?? 0)} indexed
+      <span title="Total size of your files in datstorage. Telegram gives you unlimited storage (up to 2 GB per file, 4 GB with Premium).">
+        {formatBytes(stats?.size ?? 0)} used / ∞
       </span>
       <button type="button" className="ml-auto flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground" onClick={() => setPanelOpen(true)}>
         {active.length ? <span className="size-1.5 animate-pulse rounded-full bg-foreground" /> : <ArrowUpDown className="size-3.5" />}

@@ -15,6 +15,7 @@
 ## ✨ Key Features
 
 - **📨 Stored in Your Own Telegram**: Files are uploaded as documents to your Saved Messages chat, straight from your browser to Telegram. Nothing passes through a server in between.
+- **🔒 End-to-End Encrypted**: Every file is encrypted with AES-256-GCM in your browser before upload. Telegram only stores unreadable data under a random name, and only your password can open it.
 - **🗂️ Real Folders**: Create, rename and nest folders, drag files between them, and drop whole folders in to upload them with their structure intact.
 - **⚡ Fast, Resumable Uploads**: Files go up in 512 KB parts, 4 at a time, two files at once. Network drops and rate limits are retried automatically, and a big upload picks up where it left off when you re-select the same file.
 - **👀 Built-in Previews**: Open images, videos, audio, PDFs and text files right in the app.
@@ -43,8 +44,8 @@
 ## 📂 How It Works
 
 ### Storage
-- File contents live in your Telegram Saved Messages. Folders, names and other metadata live in your browser's IndexedDB.
-- Renaming and moving only change your index. The Telegram message keeps its original filename.
+- File contents live in your Telegram Saved Messages, encrypted in 512 KB chunks (AES-256-GCM) with the thumbnail sealed inside. Your file key is locked with your password and kept in Saved Messages, so any device can open your files after you sign in. Folders, names and other metadata live in your browser's IndexedDB.
+- Renaming and moving only change your index. On Telegram, encrypted files just have a random `.bin` name.
 - Telegram doesn't report how much space an account uses, so "indexed" size only counts the files datstorage knows about.
 
 ### Uploads & Downloads

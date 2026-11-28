@@ -1,7 +1,10 @@
 "use client";
 import { create } from "zustand";
 import { db, type RememberedKey } from "@/lib/storage/db";
-import { changeVaultPassword, createVault, openVault, resealVault, unlockVault } from "@/lib/vault/vault";
+import { toast } from "sonner";
+import { changeVaultPassword, checkPasswordStrength, createVault, openVault, resealVault, unlockVault, VaultError } from "@/lib/vault/vault";
+import { importFileKey, setFileKey } from "@/lib/crypto/file-crypto";
+import { loadOrCreateFileKey, rewrapFileKey } from "@/lib/telegram/file-key";
 import * as tg from "@/lib/telegram/client";
 import { toTgError } from "@/lib/telegram/errors";
 import type { VaultRecord, VaultSecret } from "@/types";
@@ -56,6 +59,30 @@ export const useSession = create<SessionStore>((set, get) => {
     }
   }
 
+  /** Put the account file key (from the decrypted vault) into memory for upload/download. */
+  async function applyFileKey(secret: VaultSecret | null) {
+    setFileKey(secret?.fileKey ? await importFileKey(secret.fileKey) : null);
+  }
+
+  /** Vaults from before file encryption: fetch/create the key once we're online, then store it in the vault. */
+  async function ensureFileKey(password: string) {
+    const { secret: s, key } = get();
+    if (!s || s.fileKey || !key || get().tg !== "connected") return;
+    try {
+      const secret = { ...s, fileKey: await loadOrCreateFileKey(password) };
+      const rec = await readVault();
+      if (rec) await writeVault(await resealVault(key, rec, secret));
+      set({ secret });
+      await applyFileKey(secret);
+    } catch (e) {
+      toast.error(
+        e instanceof VaultError && e.code === "WRONG_PASSWORD"
+          ? "Your files are encrypted with the datstorage password from another device. Change this device's password to that one to upload and open files."
+          : `Couldn't set up file encryption: ${toTgError(e).message}`,
+      );
+    }
+  }
+
   return {
     vault: "loading",
     tg: "disconnected",
@@ -72,7 +99,9 @@ export const useSession = create<SessionStore>((set, get) => {
         if (rem && rem.expiresAt > Date.now()) {
           try {
             const secret = await openVault(rem.key, record);
+            if (!secret.fileKey) throw new Error("password needed once to set up file encryption");
             await remember(rem.key); // sliding: 7 days from last use
+            await applyFileKey(secret);
             set({ vault: "unlocked", key: rem.key, secret });
             void connect(secret);
             return;
@@ -90,12 +119,14 @@ export const useSession = create<SessionStore>((set, get) => {
       if (!record) return set({ vault: "none" });
       const { secret, key } = await unlockVault(password, record); // throws VaultError; record untouched
       await remember(key);
+      await applyFileKey(secret);
       set({ vault: "unlocked", key, secret });
-      void connect(secret);
+      void connect(secret).then(() => ensureFileKey(password));
     },
 
     async lock() {
       await forgetKey();
+      setFileKey(null);
       await tg.disconnect();
       set({ vault: (await readVault()) ? "locked" : "none", key: null, secret: null, tg: "disconnected", account: null, tgError: null });
     },
@@ -108,26 +139,38 @@ export const useSession = create<SessionStore>((set, get) => {
     async saveLogin(password) {
       const creds = tg.getCreds();
       if (!creds) throw new Error("No Telegram login in progress.");
-      const secret: VaultSecret = { session: tg.exportSession(), apiId: creds.apiId, apiHash: creds.apiHash };
+      let secret: VaultSecret = { session: tg.exportSession(), apiId: creds.apiId, apiHash: creds.apiHash, fileKey: get().secret?.fileKey };
       const existing = await readVault();
       const { key } = get();
       if (existing && key && !password) {
         await writeVault(await resealVault(key, existing, secret));
-        set({ secret });
       } else {
         if (!password) throw new Error("Create a datstorage password to protect your session.");
+        checkPasswordStrength(password);
+        try {
+          // Returning user (new device / cleared browser): the key in Saved Messages must open with this password.
+          secret = { ...secret, fileKey: await loadOrCreateFileKey(password) };
+        } catch (e) {
+          if (e instanceof VaultError && e.code === "WRONG_PASSWORD") throw new Error("This Telegram account already has encrypted datstorage files. Enter the datstorage password you used before.");
+          throw e;
+        }
         const v = await createVault(password, secret);
         await writeVault(v.record);
         await remember(v.key);
-        set({ key: v.key, secret });
+        set({ key: v.key });
       }
+      set({ secret });
+      await applyFileKey(secret);
       set({ vault: "unlocked", tg: "connected", tgError: null, account: tg.getAccount() });
     },
 
     async changePassword(oldPw, newPw) {
       const record = await readVault();
       if (!record) throw new Error("No stored credentials.");
-      const v = await changeVaultPassword(oldPw, newPw, record);
+      const fileKey = get().secret?.fileKey;
+      if (fileKey && get().tg !== "connected") throw new Error("Connect Telegram first: the encryption key in your Saved Messages has to be re-locked with the new password.");
+      const v = await changeVaultPassword(oldPw, newPw, record); // verifies the old password
+      if (fileKey) await rewrapFileKey(newPw, fileKey);
       await writeVault(v.record);
       await remember(v.key);
       set({ key: v.key });
@@ -137,6 +180,7 @@ export const useSession = create<SessionStore>((set, get) => {
       if (revoke) await tg.logOut();
       else await tg.disconnect();
       await db.vault.bulkDelete([VAULT_KEY, REMEMBER_KEY]);
+      setFileKey(null);
       set({ vault: "none", key: null, secret: null, tg: "disconnected", account: null, tgError: null });
     },
   };

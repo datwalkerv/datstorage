@@ -5,8 +5,12 @@ export const metadata: Metadata = { title: "Privacy · datstorage" };
 
 const SECTIONS: [string, string][] = [
   [
-    "Files go directly to Telegram",
-    "Uploads and downloads travel between your browser and Telegram's servers over MTProto (WebSocket/TLS). This site is static hosting only: it never receives, proxies or stores your files, sessions or passwords.",
+    "Files are encrypted before they leave your browser",
+    "Every file is encrypted with AES-256-GCM in your browser before upload, so Telegram only stores unreadable data under a random name. Thumbnails are encrypted inside the file too. Uploads and downloads travel straight between your browser and Telegram; this site is static hosting only and never receives your files, sessions or passwords.",
+  ],
+  [
+    "Your encryption key",
+    "Each account has one random file key. It is locked with your datstorage password (PBKDF2-SHA-256, 600,000 iterations) and kept in your Saved Messages, so you can open your files on a new device by signing in and entering the password. If you forget the password, the files can't be recovered. Files uploaded before encryption was added stay readable but are not encrypted.",
   ],
   [
     "What is stored in this browser",
@@ -22,7 +26,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     "Storage size",
-    "“Indexed” sizes are the sum of files datstorage knows about. Telegram does not report account storage usage. Each file is limited to 2000 MB (4000 MB with Telegram Premium).",
+    "“Used” is the total size of the files in datstorage. Telegram storage has no total limit and doesn't report account usage. Each file is limited to 2000 MB (4000 MB with Telegram Premium).",
   ],
   [
     "No tracking",

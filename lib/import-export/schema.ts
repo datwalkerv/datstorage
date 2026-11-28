@@ -92,6 +92,8 @@ export function validateExport(raw: unknown): ValidationReport {
       trashedAt: isNullableNum(x.trashedAt) ? (x.trashedAt ?? null) : null,
       lastOpenedAt: isNullableNum(x.lastOpenedAt) ? (x.lastOpenedAt ?? null) : null,
       checksum: isStr(x.checksum) ? x.checksum : undefined,
+      // Without enc metadata an encrypted file can't be decrypted, so it must survive backup/restore.
+      enc: x.enc && x.enc.v === 1 && isStr(x.enc.nonce) && Number.isInteger(x.enc.headerLen) && x.enc.headerLen >= 8 ? { v: 1, nonce: x.enc.nonce, headerLen: x.enc.headerLen } : undefined,
       tg: {
         chatId: tg.chatId,
         messageId: tg.messageId,

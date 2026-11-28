@@ -93,7 +93,7 @@ export function ConnectTelegramDialog({ onClose }: { onClose: () => void }) {
     phone: ["Your phone number", "Telegram will send a login code to your Telegram app or by SMS."],
     code: ["Enter the code", viaApp ? "We sent the code to your Telegram app (check the “Telegram” chat)." : "We sent the code by SMS."],
     password: ["Two-step verification", "Your account is protected with an additional password. It's sent to Telegram once via SRP and never stored."],
-    vault: ["Protect your session", "Create a datstorage password. It encrypts your Telegram session on this device (AES-256-GCM, PBKDF2 600k)."],
+    vault: ["Protect your files", "Your datstorage password encrypts every file before it leaves your browser, and your Telegram session on this device. Used datstorage before? Enter the same password."],
   };
 
   return (
@@ -164,8 +164,8 @@ export function ConnectTelegramDialog({ onClose }: { onClose: () => void }) {
               <Alert>
                 <ShieldCheck />
                 <AlertDescription className="space-y-1 text-xs">
-                  <p>If you forget this password, the stored session is unrecoverable — you&apos;ll simply sign in to Telegram again. Your file index is not affected.</p>
-                  <p>Encryption protects the session at rest. It cannot protect against malicious JavaScript running on this site while it is unlocked.</p>
+                  <p>If you forget this password, your encrypted files can&apos;t be recovered — not by you, not by Telegram, not by anyone.</p>
+                  <p>A longer password protects better: your password-locked key is stored in your Saved Messages so other devices can open your files.</p>
                 </AlertDescription>
               </Alert>
             </>

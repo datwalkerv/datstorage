@@ -22,6 +22,11 @@ describe("validateExport", () => {
     expect(r.ok).toBe(true);
     expect(r.data!.files[0].tg.messageId).toBe(5);
   });
+  it("keeps encryption metadata (needed to decrypt) through backup", () => {
+    const enc = { v: 1 as const, nonce: "AAAAAAAAAAA=", headerLen: 8 };
+    const r = validateExport(doc([], [{ ...file("f", null, 5), enc }]));
+    expect(r.data!.files[0].enc).toEqual(enc);
+  });
   it("rejects wrong format / future version", () => {
     expect(validateExport({ format: "x", version: 1 }).ok).toBe(false);
     expect(validateExport({ ...doc([], []), version: 99 }).errors[0]).toMatch(/v99/);

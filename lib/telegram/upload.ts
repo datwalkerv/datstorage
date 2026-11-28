@@ -1,13 +1,14 @@
 import { Buffer } from "buffer";
 import { db } from "@/lib/storage/db";
-import type { ID, TelegramRef } from "@/types";
+import type { FileEntry, ID, TelegramRef } from "@/types";
 import { getAccount, getClient } from "./client";
 import { getTelegram } from "./loader";
 import { isRetryable, TgError, toTgError } from "./errors";
 import { hasThumbKind, makeThumb } from "@/lib/utils/thumbs";
+import { buildHeader, chunkCount, encryptChunk, encryptedSize, ENC_PART, newNonce, parseHeader, PLAIN_CHUNK, requireFileKey } from "@/lib/crypto/file-crypto";
 
 /** Telegram limits: 512 KB parts; 4000 parts (≈2000 MB) or 8000 with Premium. Files >10 MB must use SaveBigFilePart. */
-export const PART_SIZE = 512 * 1024;
+export const PART_SIZE = ENC_PART; // encrypted chunks are exactly one part each
 const BIG_FILE_THRESHOLD = 10 * 1024 * 1024;
 const PARALLEL_PARTS = 4;
 const MAX_ATTEMPTS = 8;
@@ -23,8 +24,9 @@ export interface UploadProgress {
 
 export interface UploadResult {
   tg: TelegramRef;
-  /** Locally generated grid thumbnail (also attached to the Telegram document). */
+  /** Grid thumbnail (also stored encrypted inside the uploaded file). */
   thumb: Blob | null;
+  enc: NonNullable<FileEntry["enc"]>;
 }
 
 const resumeKey = (f: File, parentId: ID | null) => `${f.name}|${f.size}|${f.lastModified}|${parentId ?? "root"}`;
@@ -60,51 +62,69 @@ export async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, o
 }
 
 /**
- * Upload a browser File directly to Saved Messages as a document.
- * Parts are sent with bounded parallelism; completed part numbers are persisted so that
- * re-selecting the same file after a reload resumes instead of restarting.
+ * Encrypt a browser File and upload it to Saved Messages as an opaque document.
+ * Parts are sent with bounded parallelism; completed part numbers (plus the file nonce and header)
+ * are persisted so that re-selecting the same file after a reload resumes instead of restarting.
  */
 export async function uploadFile(
   file: File,
   parentId: ID | null,
   opts: { signal?: AbortSignal; onProgress?: (p: UploadProgress) => void; onStatus?: (s: string) => void } = {},
 ): Promise<UploadResult> {
-  const helpers = await getTelegramHelpers();
-  const { Api, generateRandomLong, bigInt } = helpers;
+  const { Api, generateRandomLong, bigInt } = await getTelegramHelpers();
   const client = getClient();
+  const fileKey = requireFileKey();
   const { signal, onProgress, onStatus } = opts;
 
   if (file.size === 0) throw new TgError("UNKNOWN", "Telegram does not accept empty files.");
-  if (file.size > maxFileSize()) throw new TgError("FILE_TOO_BIG", `File exceeds Telegram's limit of ${Math.round(maxFileSize() / 1024 / 1024)} MB for this account.`);
-
-  const totalParts = Math.ceil(file.size / PART_SIZE);
-  const isBig = file.size > BIG_FILE_THRESHOLD;
   const key = resumeKey(file, parentId);
-  let thumb: Blob | null | undefined;
+
+  // The header (with the thumbnail) is part of the ciphertext, so a resumed upload must reuse the saved one.
+  const prior = await db.uploads.get(key);
+  let nonce = prior?.nonce;
+  let header = prior?.header;
+  if (!nonce || !header) {
+    onStatus?.("Preparing…");
+    const t = hasThumbKind(file.name, file.type) ? await makeThumb(file, file.name, file.type) : null;
+    header = buildHeader(t ? new Uint8Array(await t.arrayBuffer()) : null);
+    nonce = newNonce();
+  }
+  const thumbBytes = parseHeader(header).thumb;
+  const thumb = thumbBytes ? new Blob([thumbBytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }) : null;
+
+  const plainLen = header.length + file.size;
+  const encSize = encryptedSize(plainLen);
+  if (encSize > maxFileSize()) throw new TgError("FILE_TOO_BIG", `File exceeds Telegram's limit of ${Math.round(maxFileSize() / 1024 / 1024)} MB for this account.`);
+  const totalParts = chunkCount(plainLen);
+  const isBig = encSize > BIG_FILE_THRESHOLD;
+  const plain = new Blob([header, file]);
+  // Telegram only sees a random name and a generic type; the real ones stay in the local index.
+  const tgName = `${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")}.bin`;
 
   for (let restart = 0; restart < 2; restart++) {
     // Resume only applies to big files: small-file parts are cheap to resend.
-    const saved = isBig && restart === 0 ? await db.uploads.get(key) : undefined;
-    const usable = saved && saved.partSize === PART_SIZE && saved.totalParts === totalParts;
+    const saved = isBig && restart === 0 ? prior : undefined;
+    const usable = saved && saved.partSize === PART_SIZE && saved.totalParts === totalParts && saved.nonce === nonce;
     const fileId = usable ? bigInt(saved.fileId) : generateRandomLong(true);
     const done = new Set<number>(usable ? saved.doneParts : []);
     if (usable && done.size) onStatus?.(`Resuming from part ${done.size}/${totalParts}`);
 
-    const report = () => onProgress?.({ sent: Math.min(file.size, done.size * PART_SIZE), total: file.size });
+    const report = () => onProgress?.({ sent: Math.min(file.size, done.size * PLAIN_CHUNK), total: file.size });
     report();
 
     let lastPersist = 0;
     const persist = async (force = false) => {
       if (!isBig || (!force && Date.now() - lastPersist < 1000)) return;
       lastPersist = Date.now();
-      await db.uploads.put({ key, fileId: fileId.toString(), partSize: PART_SIZE, totalParts, doneParts: [...done], parentId, updatedAt: Date.now() });
+      await db.uploads.put({ key, fileId: fileId.toString(), partSize: PART_SIZE, totalParts, doneParts: [...done], parentId, updatedAt: Date.now(), nonce, header });
     };
 
     const queue = Array.from({ length: totalParts }, (_, i) => i).filter((i) => !done.has(i));
     const worker = async () => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
         const part = i;
-        const bytes = Buffer.from(await file.slice(part * PART_SIZE, (part + 1) * PART_SIZE).arrayBuffer());
+        const chunk = new Uint8Array(await plain.slice(part * PLAIN_CHUNK, (part + 1) * PLAIN_CHUNK).arrayBuffer());
+        const bytes = Buffer.from(await encryptChunk(fileKey, nonce, part, totalParts, chunk));
         await withRetry(
           async () => {
             const ok = await client.invoke(
@@ -132,12 +152,8 @@ export async function uploadFile(
     await persist(true);
 
     const inputFile = isBig
-      ? new Api.InputFileBig({ id: fileId, parts: totalParts, name: file.name })
-      : new Api.InputFile({ id: fileId, parts: totalParts, name: file.name, md5Checksum: "" });
-
-    thumb ??= hasThumbKind(file.name, file.type) ? await makeThumb(file, file.name, file.type) : null;
-    // Thumbs are optional: if uploading one fails, send the document without it.
-    const inputThumb = thumb ? await uploadThumb(thumb, helpers).catch(() => undefined) : undefined;
+      ? new Api.InputFileBig({ id: fileId, parts: totalParts, name: tgName })
+      : new Api.InputFile({ id: fileId, parts: totalParts, name: tgName, md5Checksum: "" });
 
     try {
       onStatus?.("Finalizing…");
@@ -148,10 +164,9 @@ export async function uploadFile(
               peer: new Api.InputPeerSelf(),
               media: new Api.InputMediaUploadedDocument({
                 file: inputFile,
-                mimeType: file.type || "application/octet-stream",
-                attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })],
+                mimeType: "application/octet-stream",
+                attributes: [new Api.DocumentAttributeFilename({ fileName: tgName })],
                 forceFile: true,
-                thumb: inputThumb,
               }),
               message: "",
               randomId: generateRandomLong(true),
@@ -161,12 +176,11 @@ export async function uploadFile(
         onStatus,
       );
       await db.uploads.delete(key);
-      return { tg: extractRef(updates, Api), thumb };
+      return { tg: extractRef(updates, Api), thumb, enc: { v: 1, nonce, headerLen: header.length } };
     } catch (e) {
       const m = (e as { errorMessage?: string }).errorMessage ?? "";
       // Telegram discarded our stored parts (they expire) — start over once with a fresh file id.
       if (/^FILE_PART_\d+_MISSING$|FILE_PARTS_INVALID/.test(m) && restart === 0 && usable) {
-        await db.uploads.delete(key);
         onStatus?.("Saved parts expired on Telegram — restarting upload");
         continue;
       }
@@ -174,14 +188,6 @@ export async function uploadFile(
     }
   }
   throw new TgError("UNKNOWN", "Upload failed.");
-}
-
-/** Thumbs are ≤200 KB, so one SaveFilePart call is enough. */
-async function uploadThumb(blob: Blob, { Api, generateRandomLong }: Awaited<ReturnType<typeof getTelegramHelpers>>) {
-  const id = generateRandomLong(true);
-  const ok = await getClient().invoke(new Api.upload.SaveFilePart({ fileId: id, filePart: 0, bytes: Buffer.from(await blob.arrayBuffer()) }));
-  if (!ok) throw new Error("thumb part refused");
-  return new Api.InputFile({ id, parts: 1, name: "thumb.jpg", md5Checksum: "" });
 }
 
 async function getTelegramHelpers() {

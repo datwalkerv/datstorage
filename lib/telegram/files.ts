@@ -3,6 +3,7 @@ import { getClient } from "./client";
 import { getTelegram } from "./loader";
 import { TgError, toTgError } from "./errors";
 import { withRetry } from "./upload";
+import { decryptChunk, decryptStream, chunkCount, ENC_PART, parseHeader, requireFileKey } from "@/lib/crypto/file-crypto";
 
 const CHUNK = 512 * 1024;
 
@@ -29,11 +30,14 @@ export interface DownloadOpts {
 export async function downloadFile(f: FileEntry, { signal, onProgress, sink }: DownloadOpts = {}): Promise<Blob | null> {
   const { Api } = await getTelegram();
   try {
+    const key = f.enc ? requireFileKey() : null; // fail before downloading anything if locked
     const msg = await withRetry(() => fetchMessage(Api, f), signal);
     const chunks: BlobPart[] = [];
     let received = 0;
     onProgress?.(0, f.size);
-    for await (const chunk of getClient().iterDownload({ file: msg.media, requestSize: CHUNK, msgData: [new Api.InputPeerSelf(), msg.id] })) {
+    const raw = getClient().iterDownload({ file: msg.media, requestSize: f.enc ? ENC_PART : CHUNK, msgData: [new Api.InputPeerSelf(), msg.id] });
+    const source = key && f.enc ? decryptStream(key, f.enc, f.size, raw as AsyncIterable<Uint8Array>) : raw;
+    for await (const chunk of source) {
       if (signal?.aborted) throw new TgError("CANCELLED", "Cancelled.");
       if (sink) await sink.write(chunk as unknown as Uint8Array<ArrayBuffer>);
       else chunks.push(chunk as unknown as Uint8Array<ArrayBuffer>);
@@ -55,6 +59,19 @@ export async function downloadFile(f: FileEntry, { signal, onProgress, sink }: D
 export async function downloadThumb(f: FileEntry): Promise<Blob | null> {
   const { Api } = await getTelegram();
   const msg = await withRetry(() => fetchMessage(Api, f));
+  if (f.enc) {
+    // Encrypted files carry their thumbnail in chunk 0: fetch just that one part and decrypt it.
+    const key = requireFileKey();
+    let first: Uint8Array | undefined;
+    for await (const c of getClient().iterDownload({ file: msg.media, requestSize: ENC_PART, limit: 1, msgData: [new Api.InputPeerSelf(), msg.id] })) {
+      first = c as unknown as Uint8Array;
+      break;
+    }
+    if (!first) return null;
+    const plain = await decryptChunk(key, f.enc.nonce, 0, chunkCount(f.enc.headerLen + f.size), first as Uint8Array<ArrayBuffer>);
+    const thumb = parseHeader(plain).thumb;
+    return thumb ? new Blob([thumb as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }) : null;
+  }
   const doc = (msg.media as InstanceType<TgApi["MessageMediaDocument"]>).document;
   // Real JPEG sizes only; "stripped"/"path" thumbs are tiny placeholders.
   const sizes = doc instanceof Api.Document ? (doc.thumbs ?? []).filter((t) => t instanceof Api.PhotoSize || t instanceof Api.PhotoCachedSize) : [];

@@ -23,8 +23,8 @@ export class VaultError extends Error {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
-function unb64(s: string): Uint8Array<ArrayBuffer> {
+export const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+export function unb64(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -65,7 +65,7 @@ export function checkPasswordStrength(pw: string) {
 }
 
 /** Encrypt `secret` under `key` with a fresh IV. `meta` carries the KDF params of `key`. */
-async function seal(key: CryptoKey, meta: Pick<VaultRecord, "iter" | "salt">, secret: VaultSecret, createdAt: number): Promise<VaultRecord> {
+async function seal(key: CryptoKey, meta: Pick<VaultRecord, "iter" | "salt">, secret: unknown, createdAt: number): Promise<VaultRecord> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const head = { v: 1 as const, kdf: "PBKDF2-SHA256" as const, iter: meta.iter, salt: meta.salt };
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad(head) }, key, enc.encode(JSON.stringify(secret))));
@@ -95,6 +95,13 @@ export async function unlockVault(password: string, record: unknown): Promise<{ 
 
 /** Decrypt with an already-derived key (e.g. one remembered from a previous unlock). */
 export async function openVault(key: CryptoKey, record: unknown): Promise<VaultSecret> {
+  const secret = (await decryptRecord(key, record)) as VaultSecret;
+  if (typeof secret.session !== "string" || !Number.isInteger(secret.apiId) || typeof secret.apiHash !== "string" || (secret.fileKey !== undefined && typeof secret.fileKey !== "string"))
+    throw new VaultError("Vault contents are invalid.", "CORRUPT");
+  return secret;
+}
+
+async function decryptRecord(key: CryptoKey, record: unknown): Promise<unknown> {
   validateRecord(record);
   let plain: ArrayBuffer;
   try {
@@ -103,9 +110,18 @@ export async function openVault(key: CryptoKey, record: unknown): Promise<VaultS
     // GCM can't distinguish wrong password from tampering; wrong password is by far the common case.
     throw new VaultError("Incorrect password.", "WRONG_PASSWORD");
   }
-  const secret = JSON.parse(dec.decode(plain)) as VaultSecret;
-  if (typeof secret.session !== "string" || !Number.isInteger(secret.apiId) || typeof secret.apiHash !== "string") throw new VaultError("Vault contents are invalid.", "CORRUPT");
-  return secret;
+  return JSON.parse(dec.decode(plain));
+}
+
+/** Password-encrypt any JSON value in the vault format (used for the file key stored in Telegram). */
+export async function sealWithPassword(password: string, value: unknown, iter = PBKDF2_ITERATIONS): Promise<VaultRecord> {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  return seal(await deriveKey(password, saltBytes, iter), { iter, salt: b64(saltBytes) }, value, Date.now());
+}
+
+export async function openWithPassword(password: string, record: unknown): Promise<unknown> {
+  validateRecord(record);
+  return decryptRecord(await deriveKey(password, unb64(record.salt), record.iter), record);
 }
 
 export async function changeVaultPassword(oldPassword: string, newPassword: string, record: unknown) {

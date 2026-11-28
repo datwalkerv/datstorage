@@ -226,7 +226,7 @@ export async function touchOpened(id: ID) {
   await db.files.update(id, { lastOpenedAt: Date.now() });
 }
 
-export async function addUploadedFile(input: { name: string; mime: string; size: number; parentId: ID | null; tg: TelegramRef; checksum?: string }): Promise<FileEntry> {
+export async function addUploadedFile(input: { name: string; mime: string; size: number; parentId: ID | null; tg: TelegramRef; checksum?: string; enc?: FileEntry["enc"] }): Promise<FileEntry> {
   return db.transaction("rw", db.files, db.folders, async () => {
     // Folder may have been trashed/deleted while the upload ran — fall back to root.
     const parent = input.parentId ? await db.folders.get(input.parentId) : undefined;
@@ -247,6 +247,7 @@ export async function addUploadedFile(input: { name: string; mime: string; size:
       lastOpenedAt: null,
       checksum: input.checksum,
       tg: input.tg,
+      enc: input.enc,
     };
     await db.files.add(entry);
     return entry;
