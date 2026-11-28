@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { HoldButton } from "@/components/ui/hold-button";
 import { collectSubtree, deleteForever } from "@/lib/filesystem/delete";
 import { formatBytes } from "@/lib/utils/format";
 import { toTgError } from "@/lib/telegram/errors";
@@ -55,9 +55,9 @@ export function DeleteDialog({ items, onClose }: { items: ItemRef[]; onClose: ()
           </Button>
           <div className="flex gap-2">
             <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button variant="destructive" disabled={busy || !connected} onClick={() => void go(true)}>
-              {busy && <Loader2 className="animate-spin" />} Delete forever
-            </Button>
+            <HoldButton className="h-9" disabled={busy || !connected} doneLabel="Deleting…" onHoldComplete={() => void go(true)}>
+              Hold to delete forever
+            </HoldButton>
           </div>
         </DialogFooter>
       </DialogContent>

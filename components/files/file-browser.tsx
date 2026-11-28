@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CloudUpload, FolderOpen, Loader2, Search, Star, Trash2, Clock } from "lucide-react";
+import { CloudUpload, FolderOpen, FolderPlus, Loader2, Search, Star, Trash2, Clock, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { moveItems } from "@/lib/filesystem/fs";
@@ -35,6 +35,7 @@ export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId
   const data = useBrowserData(scope, folderId, search, kind, sort);
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);
+  const emptyUpload = useRef<HTMLInputElement>(null);
   const trashed = scope === "trash";
 
   const entries: Entry[] = useMemo(
@@ -179,12 +180,29 @@ export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId
           {!data ? (
             <div className="flex h-40 items-center justify-center text-muted-foreground"><Loader2 className="size-5 animate-spin" /></div>
           ) : entries.length === 0 ? (
-            <div className="mx-auto flex max-w-sm flex-col items-center gap-3 pt-20 text-center">
+            <div className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 text-center">
               {search || kind !== "all" ? <Search className="size-10 text-muted-foreground/50" /> : <empty.icon className="size-10 text-muted-foreground/50" strokeWidth={1.5} />}
               <p className="font-medium">{search || kind !== "all" ? "No matching files" : empty.title}</p>
               <p className="text-sm text-muted-foreground">{search || kind !== "all" ? "Try a different search or filter." : empty.text}</p>
-              {scope === "folder" && !search && !connected && (
-                <Button size="sm" className="mt-2" onClick={() => openDialog({ kind: "connect" })}>Connect Telegram</Button>
+              {scope === "folder" && !search && kind === "all" && (
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => openDialog({ kind: "newFolder", parentId: folderId })}><FolderPlus /> New folder</Button>
+                  {connected ? (
+                    <Button size="sm" onClick={() => emptyUpload.current?.click()}><Upload /> Upload</Button>
+                  ) : (
+                    <Button size="sm" onClick={() => openDialog({ kind: "connect" })}>Connect Telegram</Button>
+                  )}
+                  <input
+                    ref={emptyUpload}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      upload([...(e.target.files ?? [])].map((file) => ({ file })));
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
               )}
             </div>
           ) : view === "grid" ? (

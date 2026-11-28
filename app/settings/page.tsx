@@ -2,9 +2,10 @@
 import { useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useTheme } from "next-themes";
-import { Download, Loader2, Monitor, Moon, ShieldCheck, Sun, Trash2, Upload } from "lucide-react";
+import { Download, Loader2, Monitor, Moon, ShieldCheck, Sun, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { HoldButton } from "@/components/ui/hold-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageFrame, Row, Section } from "@/components/settings/section";
 import { TelegramSection } from "@/components/settings/telegram-section";
@@ -26,7 +27,6 @@ export default function SettingsPage() {
   // Theme is only known on the client; avoid a hydration mismatch on the radio state.
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const autoLock = useLiveQuery(async () => (await getSettings()).autoLockMinutes);
-  const [confirmClear, setConfirmClear] = useState(false);
   const connected = useSession((s) => s.tg === "connected");
   const premium = useSession((s) => s.account?.premium ?? false);
   const [verifying, setVerifying] = useState<string | null>(null);
@@ -129,15 +129,10 @@ export default function SettingsPage() {
           <Button size="sm" variant="outline" onClick={() => open({ kind: "import" })}><Upload /> Import JSON</Button>
         </Row>
         <Row label="Clear local metadata" hint="Deletes all folders and file records from this browser. Files on Telegram are not deleted; you can re-import a backup.">
-          {confirmClear ? (
-            <>
-              <Button size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>Cancel</Button>
-              <Button size="sm" variant="outline" onClick={() => void exportJson()}>Export first</Button>
-              <Button size="sm" variant="destructive" onClick={async () => { await clearAllMetadata(); setConfirmClear(false); toast.success("Local index cleared"); }}>Clear everything</Button>
-            </>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setConfirmClear(true)}><Trash2 /> Clear…</Button>
-          )}
+          <Button size="sm" variant="ghost" onClick={() => void exportJson()}>Export first</Button>
+          <HoldButton doneLabel="Cleared" onHoldComplete={() => void clearAllMetadata().then(() => toast.success("Local index cleared"))}>
+            Hold to clear
+          </HoldButton>
         </Row>
       </Section>
     </PageFrame>

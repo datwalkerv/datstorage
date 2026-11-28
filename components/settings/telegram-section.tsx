@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
-import { KeyRound, Lock, LogOut, Plug, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, Lock, LogOut, Plug, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { HoldButton } from "@/components/ui/hold-button";
 import { useSession } from "@/stores/session-store";
 import { useUi } from "@/stores/ui-store";
 import { hasActiveTransfers } from "@/stores/transfer-store";
@@ -14,7 +14,6 @@ const STATUS = { connected: "Connected", connecting: "Connecting…", disconnect
 export function TelegramSection() {
   const { tg, account, vault, tgError, reconnect, lock, forget } = useSession();
   const open = useUi((s) => s.open);
-  const [confirm, setConfirm] = useState<null | "logout" | "forget">(null);
 
   const guard = (fn: () => void) => () => {
     if (hasActiveTransfers()) return toast.error("Wait for transfers to finish first.");
@@ -54,24 +53,14 @@ export function TelegramSection() {
             <Button size="sm" variant="outline" onClick={() => open({ kind: "changePassword" })}><KeyRound /> Change password</Button>
           </Row>
           <Row label="Disconnect Telegram" hint="Logs this session out on Telegram's side and deletes the encrypted session from this browser.">
-            {confirm === "logout" ? (
-              <>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
-                <Button size="sm" variant="destructive" onClick={guard(() => void forget(true).then(() => toast.success("Logged out of Telegram")))}>Log out</Button>
-              </>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => setConfirm("logout")}><LogOut /> Disconnect</Button>
-            )}
+            <HoldButton icon={LogOut} doneLabel="Logging out…" onHoldComplete={guard(() => void forget(true).then(() => toast.success("Logged out of Telegram")))}>
+              Hold to disconnect
+            </HoldButton>
           </Row>
           <Row label="Remove local credentials" hint="Deletes the encrypted session here but leaves it active on Telegram (end it later under Settings → Devices).">
-            {confirm === "forget" ? (
-              <>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
-                <Button size="sm" variant="destructive" onClick={guard(() => void forget(false))}>Remove</Button>
-              </>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => setConfirm("forget")}><Trash2 /> Remove</Button>
-            )}
+            <HoldButton doneLabel="Removed" onHoldComplete={guard(() => void forget(false))}>
+              Hold to remove
+            </HoldButton>
           </Row>
         </>
       )}
