@@ -4,6 +4,7 @@ import type { ID, TelegramRef } from "@/types";
 import { getAccount, getClient } from "./client";
 import { getTelegram } from "./loader";
 import { isRetryable, TgError, toTgError } from "./errors";
+import { hasThumbKind, makeThumb } from "@/lib/utils/thumbs";
 
 /** Telegram limits: 512 KB parts; 4000 parts (≈2000 MB) or 8000 with Premium. Files >10 MB must use SaveBigFilePart. */
 export const PART_SIZE = 512 * 1024;
@@ -22,6 +23,8 @@ export interface UploadProgress {
 
 export interface UploadResult {
   tg: TelegramRef;
+  /** Locally generated grid thumbnail (also attached to the Telegram document). */
+  thumb: Blob | null;
 }
 
 const resumeKey = (f: File, parentId: ID | null) => `${f.name}|${f.size}|${f.lastModified}|${parentId ?? "root"}`;
@@ -66,7 +69,8 @@ export async function uploadFile(
   parentId: ID | null,
   opts: { signal?: AbortSignal; onProgress?: (p: UploadProgress) => void; onStatus?: (s: string) => void } = {},
 ): Promise<UploadResult> {
-  const { Api, generateRandomLong, bigInt } = await getTelegramHelpers();
+  const helpers = await getTelegramHelpers();
+  const { Api, generateRandomLong, bigInt } = helpers;
   const client = getClient();
   const { signal, onProgress, onStatus } = opts;
 
@@ -76,6 +80,7 @@ export async function uploadFile(
   const totalParts = Math.ceil(file.size / PART_SIZE);
   const isBig = file.size > BIG_FILE_THRESHOLD;
   const key = resumeKey(file, parentId);
+  let thumb: Blob | null | undefined;
 
   for (let restart = 0; restart < 2; restart++) {
     // Resume only applies to big files: small-file parts are cheap to resend.
@@ -130,6 +135,10 @@ export async function uploadFile(
       ? new Api.InputFileBig({ id: fileId, parts: totalParts, name: file.name })
       : new Api.InputFile({ id: fileId, parts: totalParts, name: file.name, md5Checksum: "" });
 
+    thumb ??= hasThumbKind(file.name, file.type) ? await makeThumb(file, file.name, file.type) : null;
+    // Thumbs are optional: if uploading one fails, send the document without it.
+    const inputThumb = thumb ? await uploadThumb(thumb, helpers).catch(() => undefined) : undefined;
+
     try {
       onStatus?.("Finalizing…");
       const updates = await withRetry(
@@ -142,6 +151,7 @@ export async function uploadFile(
                 mimeType: file.type || "application/octet-stream",
                 attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })],
                 forceFile: true,
+                thumb: inputThumb,
               }),
               message: "",
               randomId: generateRandomLong(true),
@@ -151,7 +161,7 @@ export async function uploadFile(
         onStatus,
       );
       await db.uploads.delete(key);
-      return { tg: extractRef(updates, Api) };
+      return { tg: extractRef(updates, Api), thumb };
     } catch (e) {
       const m = (e as { errorMessage?: string }).errorMessage ?? "";
       // Telegram discarded our stored parts (they expire) — start over once with a fresh file id.
@@ -164,6 +174,14 @@ export async function uploadFile(
     }
   }
   throw new TgError("UNKNOWN", "Upload failed.");
+}
+
+/** Thumbs are ≤200 KB, so one SaveFilePart call is enough. */
+async function uploadThumb(blob: Blob, { Api, generateRandomLong }: Awaited<ReturnType<typeof getTelegramHelpers>>) {
+  const id = generateRandomLong(true);
+  const ok = await getClient().invoke(new Api.upload.SaveFilePart({ fileId: id, filePart: 0, bytes: Buffer.from(await blob.arrayBuffer()) }));
+  if (!ok) throw new Error("thumb part refused");
+  return new Api.InputFile({ id, parts: 1, name: "thumb.jpg", md5Checksum: "" });
 }
 
 async function getTelegramHelpers() {

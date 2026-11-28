@@ -211,9 +211,10 @@ export async function restoreItems(fileIds: ID[], folderIds: ID[]) {
 
 /** Removes metadata records permanently. Telegram deletion is the caller's job (see lib/telegram). */
 export async function purgeRecords(fileIds: ID[], folderIds: ID[]) {
-  await db.transaction("rw", db.files, db.folders, async () => {
+  await db.transaction("rw", db.files, db.folders, db.thumbs, async () => {
     await db.files.bulkDelete(fileIds);
     await db.folders.bulkDelete(folderIds);
+    await db.thumbs.bulkDelete(fileIds);
   });
 }
 
@@ -253,7 +254,7 @@ export async function addUploadedFile(input: { name: string; mime: string; size:
 }
 
 export async function clearAllMetadata() {
-  await db.transaction("rw", db.files, db.folders, db.uploads, async () => {
-    await Promise.all([db.files.clear(), db.folders.clear(), db.uploads.clear()]);
+  await db.transaction("rw", db.files, db.folders, db.uploads, db.thumbs, async () => {
+    await Promise.all([db.files.clear(), db.folders.clear(), db.uploads.clear(), db.thumbs.clear()]);
   });
 }

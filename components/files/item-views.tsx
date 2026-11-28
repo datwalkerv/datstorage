@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, MoreHorizontal, Star } from "lucide-react";
+import { AlertTriangle, MoreHorizontal, Play, Star } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import type { ItemRef } from "@/stores/ui-store";
 import { FileIcon, FolderIcon } from "./file-icon";
 import { ItemMenuItems } from "./item-menu";
 import type { ItemActions } from "./use-item-actions";
+import { useThumb } from "./use-thumb";
 
 export type Entry = { ref: ItemRef; folder?: FolderEntry; file?: FileEntry };
 
@@ -121,6 +122,7 @@ export function AnimatedItems({ entries, render }: { entries: Entry[]; render: (
 export function GridItem(p: ItemProps) {
   const { entry, selected } = p;
   const f = entry.file;
+  const [thumbRef, thumbUrl] = useThumb(f);
   return (
     <Menu p={p}>
       <div
@@ -138,8 +140,22 @@ export function GridItem(p: ItemProps) {
           selected && "border-ring/60 bg-accent ring-1 ring-ring/40",
         )}
       >
-        <div className="flex h-20 items-center justify-center rounded-lg bg-gradient-to-b from-foreground/[0.035] to-transparent">
-          {entry.folder ? <FolderIcon className="size-12 transition-transform duration-300 group-hover:scale-105" /> : <FileIcon name={f!.name} mime={f!.mime} className="size-11 transition-transform duration-300 group-hover:scale-105" />}
+        <div ref={thumbRef} className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-gradient-to-b from-foreground/[0.035] to-transparent">
+          {thumbUrl ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- local blob: URL, nothing for next/image to optimize */}
+              <img src={thumbUrl} alt="" draggable={false} className="absolute inset-0 size-full object-cover transition-transform duration-300 animate-in fade-in group-hover:scale-105" />
+              {kindOf(f!.name, f!.mime) === "video" ? (
+                <span className="relative grid size-8 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                  <Play className="size-4 translate-x-px fill-current" />
+                </span>
+              ) : null}
+            </>
+          ) : entry.folder ? (
+            <FolderIcon className="size-12 transition-transform duration-300 group-hover:scale-105" />
+          ) : (
+            <FileIcon name={f!.name} mime={f!.mime} className="size-11 transition-transform duration-300 group-hover:scale-105" />
+          )}
         </div>
         <div className="mt-2 flex items-start gap-1">
           <div className="min-w-0 flex-1">

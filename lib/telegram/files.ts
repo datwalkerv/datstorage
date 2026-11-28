@@ -51,6 +51,18 @@ export async function downloadFile(f: FileEntry, { signal, onProgress, sink }: D
   }
 }
 
+/** The document's own Telegram thumbnail (ours from upload, or one Telegram generated), or null if it has none. */
+export async function downloadThumb(f: FileEntry): Promise<Blob | null> {
+  const { Api } = await getTelegram();
+  const msg = await withRetry(() => fetchMessage(Api, f));
+  const doc = (msg.media as InstanceType<TgApi["MessageMediaDocument"]>).document;
+  // Real JPEG sizes only; "stripped"/"path" thumbs are tiny placeholders.
+  const sizes = doc instanceof Api.Document ? (doc.thumbs ?? []).filter((t) => t instanceof Api.PhotoSize || t instanceof Api.PhotoCachedSize) : [];
+  if (!sizes.length) return null;
+  const bytes = await withRetry(() => getClient().downloadMedia(msg, { thumb: sizes[sizes.length - 1] }));
+  return bytes && typeof bytes !== "string" ? new Blob([bytes as unknown as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }) : null;
+}
+
 /** Permanently delete the Telegram messages backing these files. */
 export async function deleteMessages(files: FileEntry[]) {
   const { Api } = await getTelegram();

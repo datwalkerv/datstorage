@@ -11,6 +11,8 @@ export class DatDB extends Dexie {
   settings!: EntityTable<KV<AppSettings>, "key">;
   vault!: EntityTable<KV<VaultRecord | RememberedKey>, "key">;
   uploads!: EntityTable<UploadResumeRecord, "key">;
+  /** Grid thumbnails by file id. `blob: null` = checked, file has none (don't ask Telegram again). */
+  thumbs!: EntityTable<{ id: string; blob: Blob | null }, "id">;
 
   constructor() {
     super("datstorage");
@@ -21,6 +23,7 @@ export class DatDB extends Dexie {
       vault: "key",
       uploads: "key",
     });
+    this.version(2).stores({ thumbs: "id" });
   }
 }
 

@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { addUploadedFile, ensureFolderPath } from "@/lib/filesystem/fs";
 import { uploadFile } from "@/lib/telegram/upload";
+import { db } from "@/lib/storage/db";
 import { downloadFile } from "@/lib/telegram/files";
 import { toTgError } from "@/lib/telegram/errors";
 import { downloadBlob, uid } from "@/lib/utils/format";
@@ -78,7 +79,8 @@ export const useTransfers = create<TransferStore>((set, get) => {
         onProgress: (p) => onBytes(p.sent),
         onStatus: (note) => patch(t.id, { note }),
       });
-      await addUploadedFile({ name: t.file!.name, mime: t.file!.type, size: t.file!.size, parentId, tg: res.tg });
+      const entry = await addUploadedFile({ name: t.file!.name, mime: t.file!.type, size: t.file!.size, parentId, tg: res.tg });
+      if (res.thumb) await db.thumbs.put({ id: entry.id, blob: res.thumb });
       patch(t.id, { status: "done", done: t.size, note: undefined, file: undefined });
     } catch (e) {
       const err = toTgError(e);
