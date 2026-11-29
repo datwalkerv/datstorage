@@ -39,7 +39,7 @@ export function DeleteDialog({ items, onClose }: { items: ItemRef[]; onClose: ()
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Delete forever?</DialogTitle>
           <DialogDescription>
