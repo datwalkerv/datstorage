@@ -53,7 +53,7 @@ export function DeleteDialog({ items, onClose }: { items: ItemRef[]; onClose: ()
           <Button variant="ghost" disabled={busy} onClick={() => void go(false)} title="Keeps the messages in Telegram">
             Remove from index only
           </Button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2 sm:ml-auto">
             <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
             <HoldButton className="h-9" disabled={busy || !connected} doneLabel="Deleting…" onHoldComplete={() => void go(true)}>
               Hold to delete forever
