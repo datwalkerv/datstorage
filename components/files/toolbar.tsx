@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { motion } from "motion/react";
-import { ArrowDownUp, ChevronRight, Download, FileUp, FolderPlus, FolderUp, LayoutGrid, List, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { ArrowDownUp, ChevronRight, Download, FileUp, FolderPlus, FolderUp, LayoutGrid, List, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { exportBlob } from "@/lib/import-export/export";
 import { downloadBlob } from "@/lib/utils/format";
-import { useUi } from "@/stores/ui-store";
+import { db } from "@/lib/storage/db";
+import { useUi, type ItemRef } from "@/stores/ui-store";
 import { useSession } from "@/stores/session-store";
 import type { FileKind, FolderEntry, SortKey } from "@/types";
 import type { Scope } from "./use-browser-data";
@@ -25,6 +26,17 @@ const SORTS: [SortKey, string][] = [["name", "Name"], ["modifiedAt", "Modified"]
 export async function exportJson() {
   downloadBlob(await exportBlob(), "datstorage.json");
   toast.success("Exported datstorage.json");
+}
+
+/** Top-level trashed items; deleteForever's collectSubtree pulls in their children. Ignores the on-screen search/filter. */
+async function trashRoots(): Promise<ItemRef[]> {
+  const [folders, files] = await Promise.all([db.folders.filter((f) => !!f.trashedAt).toArray(), db.files.filter((f) => !!f.trashedAt).toArray()]);
+  const trashedIds = new Set(folders.map((f) => f.id));
+  const top = (x: { parentId: string | null }) => !(x.parentId && trashedIds.has(x.parentId));
+  return [
+    ...folders.filter(top).map((f) => ({ type: "folder" as const, id: f.id })),
+    ...files.filter(top).map((f) => ({ type: "file" as const, id: f.id })),
+  ];
 }
 
 export function Toolbar({ scope, crumbs, folderId, onUpload }: {
@@ -64,6 +76,21 @@ export function Toolbar({ scope, crumbs, folderId, onUpload }: {
             <span className="font-semibold">{search && scope === "folder" ? `Search results for “${search}”` : TITLES[scope]}</span>
           )}
         </nav>
+
+        {scope === "trash" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive"
+            onClick={async () => {
+              const items = await trashRoots();
+              if (items.length) open({ kind: "deleteForever", items });
+              else toast("Trash is already empty");
+            }}
+          >
+            <Trash2 /> Empty trash
+          </Button>
+        )}
 
         {canWrite && (
           <div className="flex items-center gap-1.5">
