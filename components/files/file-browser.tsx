@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { moveItems } from "@/lib/filesystem/fs";
 import { filesFromDrop } from "@/lib/utils/drop";
+import { isAppleDouble } from "@/lib/utils/filetype";
 import { maxFileSize } from "@/lib/telegram/upload";
 import { formatBytes } from "@/lib/utils/format";
 import { useUi, sameRef, type ItemRef } from "@/stores/ui-store";
@@ -72,7 +73,10 @@ export function FileBrowser({ scope, folderId = null }: { scope: Scope; folderId
   };
 
   const upload = useCallback(
-    (files: { file: File; relDir?: string[] }[]) => {
+    (picked: { file: File; relDir?: string[] }[]) => {
+      const files = picked.filter((f) => !isAppleDouble(f.file.name));
+      const sidecars = picked.length - files.length;
+      if (sidecars) toast.info(`${sidecars} macOS "._" file${sidecars > 1 ? "s" : ""} skipped.`);
       if (!files.length) return;
       if (!connected) return openDialog({ kind: "connect" });
       const limit = maxFileSize();

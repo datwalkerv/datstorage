@@ -26,5 +26,8 @@ export function kindOf(name: string, mime = ""): FileKind {
   return "other";
 }
 
+/** macOS AppleDouble sidecar ("._photo.jpg"): Finder metadata, not user content. */
+export const isAppleDouble = (name: string) => name.startsWith("._");
+
 /** Kinds the preview panel can render in-browser. Video/audio depend on codec support. */
 export const PREVIEWABLE: FileKind[] = ["image", "video", "audio", "pdf", "text"];
